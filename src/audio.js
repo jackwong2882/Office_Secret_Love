@@ -142,6 +142,18 @@ class SoundEngine {
     });
   }
 
+  playBlackout() {
+    this._tone(340, 0.28, 'sine', 0.14, 0, 110);
+    this._tone(659.25, 0.18, 'triangle', 0.11, 0.24);
+    this._tone(880, 0.24, 'triangle', 0.11, 0.34);
+  }
+
+  playGoldenWindow() {
+    this._tone(783.99, 0.11, 'sine', 0.1, 0);
+    this._tone(1046.5, 0.14, 'triangle', 0.11, 0.08);
+    this._tone(1318.5, 0.2, 'sine', 0.1, 0.16);
+  }
+
   setBgmMode(mode) {
     if (this.bgmMode === mode && this.bgmTimer) return;
     this.bgmMode = mode;

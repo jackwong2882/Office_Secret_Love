@@ -18,6 +18,23 @@ export function getToonGradientMap() {
   return tex;
 }
 
+// 2-band bright toon gradient map so character faces/eyes stay bright and never get muddy shadows
+let sharedBrightFaceGradientMap = null;
+export function getBrightFaceGradientMap() {
+  if (sharedBrightFaceGradientMap) return sharedBrightFaceGradientMap;
+  const data = new Uint8Array([
+    205, 205, 205, 255,
+    255, 255, 255, 255,
+  ]);
+  const tex = new THREE.DataTexture(data, 2, 1, THREE.RGBAFormat);
+  tex.minFilter = THREE.NearestFilter;
+  tex.magFilter = THREE.NearestFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  sharedBrightFaceGradientMap = tex;
+  return tex;
+}
+
 export const OUTLINE_INK = 0x2d2026;
 
 const outlineMaterialCache = new Map();
@@ -39,6 +56,14 @@ export function createToonMaterial(color, extra = {}) {
     color,
     gradientMap: getToonGradientMap(),
     ...extra,
+  });
+}
+
+export function createFaceToonMaterial(texture) {
+  return new THREE.MeshToonMaterial({
+    color: 0xffffff,
+    map: texture,
+    gradientMap: getBrightFaceGradientMap(),
   });
 }
 
@@ -83,13 +108,13 @@ export function createCartoonMesh(geometry, color, options = {}) {
 }
 
 /**
- * Draw expressive cartoon chibi face textures onto a canvas so characters
- * can dynamically switch expressions (work, love, fever, panic, caught, suspicious).
+ * Draw crisp 512x512 HD expressive cartoon chibi face textures onto a canvas so characters
+ * have large, crystal-clear eyes and readable emotions even on mobile screens.
  */
 export function createFaceTexture(role, expression = 'work') {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  canvas.width = 512;
+  canvas.height = 512;
   const ctx = canvas.getContext('2d');
 
   // Skin tone
@@ -98,37 +123,41 @@ export function createFaceTexture(role, expression = 'work') {
     girl: '#ffe7d6',
     coffee: '#f8d8be',
     gossip: '#ffdfc8',
+    janitor: '#f4ceae',
+    director: '#fbdac0',
   };
   ctx.fillStyle = skinColors[role] || '#ffe2cc';
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Center coordinates for front of sphere UV (u=0.5, v=0.5 -> 128, 128)
-  const cx = 128;
-  const cy = 134;
+  // Center coordinates for front of sphere UV (u=0.5, v=0.5 -> 256, 256)
+  const cx = 256;
+  const cy = 268;
+  const eyeOffsetX = 54;
+  const eyeY = cy - 12;
 
   // Rosy cheeks
   const blushAlpha =
     expression === 'fever'
-      ? 0.72
+      ? 0.78
       : expression === 'love' || expression === 'caught'
-      ? 0.55
+      ? 0.58
       : role === 'girl'
-      ? 0.35
-      : 0.22;
-  ctx.fillStyle = `rgba(255, 118, 148, ${blushAlpha})`;
+      ? 0.38
+      : 0.24;
+  ctx.fillStyle = `rgba(255, 108, 142, ${blushAlpha})`;
   ctx.beginPath();
-  ctx.ellipse(cx - 42, cy + 16, 17, 10, 0, 0, Math.PI * 2);
-  ctx.ellipse(cx + 42, cy + 16, 17, 10, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx - 86, cy + 32, 34, 20, 0, 0, Math.PI * 2);
+  ctx.ellipse(cx + 86, cy + 32, 34, 20, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Blush lines in love/fever
+  // Cute anime blush diagonal lines in love/fever
   if (expression === 'love' || expression === 'fever') {
-    ctx.strokeStyle = 'rgba(255, 80, 120, 0.55)';
-    ctx.lineWidth = 2.5;
-    [-46, -38, 38, 46].forEach((ox) => {
+    ctx.strokeStyle = 'rgba(255, 65, 110, 0.65)';
+    ctx.lineWidth = 4.5;
+    [-96, -80, 76, 92].forEach((ox) => {
       ctx.beginPath();
-      ctx.moveTo(cx + ox, cy + 12);
-      ctx.lineTo(cx + ox - 3, cy + 20);
+      ctx.moveTo(cx + ox, cy + 22);
+      ctx.lineTo(cx + ox - 7, cy + 40);
       ctx.stroke();
     });
   }
@@ -138,223 +167,287 @@ export function createFaceTexture(role, expression = 'work') {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
 
-  const drawRoundEye = (x, y, r = 13, heart = false, sparkle = true) => {
-    ctx.fillStyle = '#2d2026';
+  const drawBigExpressiveEye = (x, y, r = 24, opts = {}) => {
+    const { heart = false, star = false, glanceX = 0 } = opts;
+
+    // Bright white sclera outer ring so eyes pop clearly from afar
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#2d2026';
+    ctx.lineWidth = 5;
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.ellipse(x, y, r * 1.1, r * 1.14, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rich dark pupil/iris
+    const px = x + glanceX;
+    ctx.fillStyle = '#24181d';
+    ctx.beginPath();
+    ctx.arc(px, y + 2, r * 0.86, 0, Math.PI * 2);
     ctx.fill();
 
-    // Eye brown iris subtle ring
-    ctx.fillStyle = role === 'girl' ? '#6d4435' : '#4a3128';
+    // Warm iris crescent at bottom
+    ctx.fillStyle = role === 'girl' ? '#7b4938' : role === 'director' ? '#4a5568' : '#573a2f';
     ctx.beginPath();
-    ctx.arc(x, y + 2, r * 0.72, 0, Math.PI * 2);
+    ctx.arc(px, y + 6, r * 0.64, 0.1 * Math.PI, 0.9 * Math.PI);
     ctx.fill();
 
     if (heart) {
-      // Pink heart inside eye!
-      ctx.fillStyle = '#ff4d88';
+      // Glowing pink heart inside eye!
+      ctx.fillStyle = '#ff4081';
       ctx.beginPath();
-      ctx.moveTo(x, y + 5);
-      ctx.bezierCurveTo(x - 10, y - 2, x - 6, y - 10, x, y - 4);
-      ctx.bezierCurveTo(x + 6, y - 10, x + 10, y - 2, x, y + 5);
+      ctx.moveTo(px, y + 11);
+      ctx.bezierCurveTo(px - 22, y - 3, px - 14, y - 20, px, y - 7);
+      ctx.bezierCurveTo(px + 14, y - 20, px + 22, y - 3, px, y + 11);
       ctx.fill();
-    } else if (sparkle) {
+    } else {
+      // Dual crisp white eye sparkles
       ctx.fillStyle = '#ffffff';
       ctx.beginPath();
-      ctx.arc(x - r * 0.32, y - r * 0.32, r * 0.32, 0, Math.PI * 2);
+      ctx.arc(px - r * 0.34, y - r * 0.34, r * 0.36, 0, Math.PI * 2);
       ctx.fill();
       ctx.beginPath();
-      ctx.arc(x + r * 0.25, y + r * 0.22, r * 0.14, 0, Math.PI * 2);
+      ctx.arc(px + r * 0.32, y + r * 0.28, r * 0.18, 0, Math.PI * 2);
       ctx.fill();
+
+      if (star) {
+        // Extra 4-point cute star sparkle
+        ctx.fillStyle = '#ffe566';
+        ctx.beginPath();
+        ctx.moveTo(px + r * 0.22, y - r * 0.48);
+        ctx.lineTo(px + r * 0.3, y - r * 0.22);
+        ctx.lineTo(px + r * 0.56, y - r * 0.14);
+        ctx.lineTo(px + r * 0.3, y - r * 0.06);
+        ctx.lineTo(px + r * 0.22, y + r * 0.2);
+        ctx.lineTo(px + r * 0.14, y - r * 0.06);
+        ctx.lineTo(px - r * 0.12, y - r * 0.14);
+        ctx.lineTo(px + r * 0.14, y - r * 0.22);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     // Girl cute eyelashes
-    if (role === 'girl') {
+    if (role === 'girl' || role === 'gossip') {
       ctx.strokeStyle = '#2d2026';
-      ctx.lineWidth = 3.5;
+      ctx.lineWidth = 6;
       const dir = x < cx ? -1 : 1;
       ctx.beginPath();
-      ctx.moveTo(x + dir * (r - 1), y - 5);
-      ctx.lineTo(x + dir * (r + 7), y - 9);
+      ctx.moveTo(x + dir * (r * 0.92), y - 10);
+      ctx.lineTo(x + dir * (r + 14), y - 18);
+      ctx.moveTo(x + dir * (r * 0.8), y - 20);
+      ctx.lineTo(x + dir * (r + 10), y - 28);
       ctx.stroke();
     }
   };
 
   const drawHappyArcEye = (x, y) => {
     ctx.strokeStyle = '#2d2026';
-    ctx.lineWidth = 5;
+    ctx.lineWidth = 10;
     ctx.beginPath();
-    ctx.arc(x, y + 4, 12, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.arc(x, y + 10, 24, Math.PI * 1.12, Math.PI * 1.88);
     ctx.stroke();
   };
 
-  // Eyes by expression
+  // === EYES BY EXPRESSION ===
   if (expression === 'love') {
     if (role === 'boss') {
-      drawHappyArcEye(cx - 28, cy - 4);
-      drawHappyArcEye(cx + 28, cy - 4);
+      drawHappyArcEye(cx - eyeOffsetX, eyeY);
+      drawHappyArcEye(cx + eyeOffsetX, eyeY);
     } else {
-      drawRoundEye(cx - 28, cy - 4, 14, false, true);
-      drawRoundEye(cx + 28, cy - 4, 14, false, true);
+      drawBigExpressiveEye(cx - eyeOffsetX, eyeY, 26, { star: true });
+      drawBigExpressiveEye(cx + eyeOffsetX, eyeY, 26, { star: true });
     }
   } else if (expression === 'fever') {
     if (role === 'boss') {
-      drawRoundEye(cx - 28, cy - 4, 14, true, false);
-      drawRoundEye(cx + 28, cy - 4, 14, true, false);
+      drawBigExpressiveEye(cx - eyeOffsetX, eyeY, 26, { heart: true });
+      drawBigExpressiveEye(cx + eyeOffsetX, eyeY, 26, { heart: true });
     } else {
-      // Shy happy > < eyes
+      // Adorable squeezed > < ecstatic eyes
       ctx.strokeStyle = '#2d2026';
-      ctx.lineWidth = 5;
+      ctx.lineWidth = 10;
       ctx.beginPath();
-      ctx.moveTo(cx - 38, cy - 11);
-      ctx.lineTo(cx - 20, cy - 3);
-      ctx.lineTo(cx - 38, cy + 5);
-      ctx.moveTo(cx + 38, cy - 11);
-      ctx.lineTo(cx + 20, cy - 3);
-      ctx.lineTo(cx + 38, cy + 5);
+      ctx.moveTo(cx - eyeOffsetX - 18, eyeY - 16);
+      ctx.lineTo(cx - eyeOffsetX + 16, eyeY);
+      ctx.lineTo(cx - eyeOffsetX - 18, eyeY + 16);
+      ctx.moveTo(cx + eyeOffsetX + 18, eyeY - 16);
+      ctx.lineTo(cx + eyeOffsetX - 16, eyeY);
+      ctx.lineTo(cx + eyeOffsetX + 18, eyeY + 16);
       ctx.stroke();
     }
   } else if (expression === 'panic') {
-    // Side-looking innocent eyes!
+    // Wide white eyes glancing sideways toward the door!
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#2d2026';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.arc(cx - 28, cy - 4, 12, 0, Math.PI * 2);
+    ctx.arc(cx - eyeOffsetX, eyeY, 24, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx + 28, cy - 4, 12, 0, Math.PI * 2);
+    ctx.arc(cx + eyeOffsetX, eyeY, 24, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#2d2026';
     ctx.beginPath();
-    ctx.arc(cx - 23, cy - 4, 4.5, 0, Math.PI * 2);
-    ctx.arc(cx + 33, cy - 4, 4.5, 0, Math.PI * 2);
+    ctx.arc(cx - eyeOffsetX + 10, eyeY, 9, 0, Math.PI * 2);
+    ctx.arc(cx + eyeOffsetX + 10, eyeY, 9, 0, Math.PI * 2);
     ctx.fill();
 
-    // Blue comic sweat drop
-    ctx.fillStyle = '#60c5ff';
-    ctx.strokeStyle = '#2d2026';
-    ctx.lineWidth = 2.5;
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
-    ctx.moveTo(cx - 58, cy - 28);
-    ctx.quadraticCurveTo(cx - 67, cy - 10, cx - 58, cy - 6);
-    ctx.quadraticCurveTo(cx - 49, cy - 10, cx - 58, cy - 28);
+    ctx.arc(cx - eyeOffsetX + 7, eyeY - 3, 3.5, 0, Math.PI * 2);
+    ctx.arc(cx + eyeOffsetX + 7, eyeY - 3, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Crisp blue comic sweat drop
+    ctx.fillStyle = '#55c5ff';
+    ctx.strokeStyle = '#2d2026';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(cx - 114, eyeY - 46);
+    ctx.quadraticCurveTo(cx - 134, eyeY - 8, cx - 114, eyeY + 2);
+    ctx.quadraticCurveTo(cx - 94, eyeY - 8, cx - 114, eyeY - 46);
     ctx.fill();
     ctx.stroke();
   } else if (expression === 'caught' || expression === 'shocked') {
-    // Wide shocked white cartoon eyes with tiny pupils!
+    // Huge shocked comic O-eyes with tiny pinhole pupils!
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#2d2026';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 8;
     ctx.beginPath();
-    ctx.arc(cx - 28, cy - 5, 15, 0, Math.PI * 2);
+    ctx.arc(cx - eyeOffsetX, eyeY - 2, 29, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx + 28, cy - 5, 15, 0, Math.PI * 2);
+    ctx.arc(cx + eyeOffsetX, eyeY - 2, 29, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#2d2026';
     ctx.beginPath();
-    ctx.arc(cx - 28, cy - 5, 4.5, 0, Math.PI * 2);
-    ctx.arc(cx + 28, cy - 5, 4.5, 0, Math.PI * 2);
+    ctx.arc(cx - eyeOffsetX, eyeY - 2, 8.5, 0, Math.PI * 2);
+    ctx.arc(cx + eyeOffsetX, eyeY - 2, 8.5, 0, Math.PI * 2);
     ctx.fill();
   } else if (expression === 'suspicious') {
-    // Half-lidded squinting eyes
+    // Half-lidded detective squinting eyes
     ctx.fillStyle = '#ffffff';
     ctx.strokeStyle = '#2d2026';
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 7;
     ctx.beginPath();
-    ctx.rect(cx - 40, cy - 10, 24, 14);
-    ctx.rect(cx + 16, cy - 10, 24, 14);
+    ctx.rect(cx - eyeOffsetX - 24, eyeY - 12, 48, 26);
+    ctx.rect(cx + eyeOffsetX - 24, eyeY - 12, 48, 26);
     ctx.fill();
     ctx.stroke();
 
     ctx.fillStyle = '#2d2026';
     ctx.beginPath();
-    ctx.arc(cx - 26, cy - 3, 4.5, 0, Math.PI * 2);
-    ctx.arc(cx + 30, cy - 3, 4.5, 0, Math.PI * 2);
+    ctx.arc(cx - eyeOffsetX + 4, eyeY + 1, 9, 0, Math.PI * 2);
+    ctx.arc(cx + eyeOffsetX + 4, eyeY + 1, 9, 0, Math.PI * 2);
     ctx.fill();
   } else {
     // Normal / work expression
-    drawRoundEye(cx - 28, cy - 4, role === 'girl' ? 13.5 : 12.5);
-    drawRoundEye(cx + 28, cy - 4, role === 'girl' ? 13.5 : 12.5);
+    drawBigExpressiveEye(cx - eyeOffsetX, eyeY, role === 'girl' ? 25 : 23);
+    drawBigExpressiveEye(cx + eyeOffsetX, eyeY, role === 'girl' ? 25 : 23);
   }
 
-  // Eyebrows
-  ctx.strokeStyle = '#3b2822';
-  ctx.lineWidth = 4.5;
+  // === EYEBROWS ===
+  ctx.strokeStyle = role === 'director' ? '#cbd5e1' : role === 'janitor' ? '#6b7280' : '#3b2822';
+  ctx.lineWidth = role === 'director' ? 11 : 8.5;
   if (expression === 'work' && role === 'boss') {
-    // Serious cute furrowed brows
+    // Serious focused furrowed brows
     ctx.beginPath();
-    ctx.moveTo(cx - 42, cy - 26);
-    ctx.lineTo(cx - 16, cy - 20);
-    ctx.moveTo(cx + 42, cy - 26);
-    ctx.lineTo(cx + 16, cy - 20);
+    ctx.moveTo(cx - 82, eyeY - 40);
+    ctx.lineTo(cx - 30, eyeY - 30);
+    ctx.moveTo(cx + 82, eyeY - 40);
+    ctx.lineTo(cx + 30, eyeY - 30);
     ctx.stroke();
   } else if (expression === 'panic' || expression === 'caught') {
     ctx.beginPath();
-    ctx.moveTo(cx - 42, cy - 22);
-    ctx.lineTo(cx - 16, cy - 29);
-    ctx.moveTo(cx + 42, cy - 22);
-    ctx.lineTo(cx + 16, cy - 29);
+    ctx.moveTo(cx - 82, eyeY - 34);
+    ctx.lineTo(cx - 32, eyeY - 50);
+    ctx.moveTo(cx + 82, eyeY - 34);
+    ctx.lineTo(cx + 32, eyeY - 50);
     ctx.stroke();
   } else if (expression === 'suspicious') {
     ctx.beginPath();
-    ctx.moveTo(cx - 44, cy - 20);
-    ctx.lineTo(cx - 14, cy - 16);
-    ctx.moveTo(cx + 44, cy - 24);
-    ctx.lineTo(cx + 14, cy - 17);
+    ctx.moveTo(cx - 86, eyeY - 26);
+    ctx.lineTo(cx - 26, eyeY - 18);
+    ctx.moveTo(cx + 86, eyeY - 34);
+    ctx.lineTo(cx + 26, eyeY - 20);
     ctx.stroke();
   } else {
     ctx.beginPath();
-    ctx.arc(cx - 28, cy - 20, 12, Math.PI * 1.2, Math.PI * 1.8);
+    ctx.arc(cx - eyeOffsetX, eyeY - 34, 22, Math.PI * 1.2, Math.PI * 1.8);
     ctx.stroke();
     ctx.beginPath();
-    ctx.arc(cx + 28, cy - 20, 12, Math.PI * 1.2, Math.PI * 1.8);
+    ctx.arc(cx + eyeOffsetX, eyeY - 34, 22, Math.PI * 1.2, Math.PI * 1.8);
     ctx.stroke();
   }
 
-  // Mouth
+  // === MUSTACHES FOR NEW CHARACTERS ===
+  if (role === 'director') {
+    // Prominent fluffy white cartoon mustache!
+    ctx.fillStyle = '#e2e8f0';
+    ctx.strokeStyle = '#2d2026';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.ellipse(cx - 24, cy + 28, 26, 13, -0.18, 0, Math.PI * 2);
+    ctx.ellipse(cx + 24, cy + 28, 26, 13, 0.18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (role === 'janitor') {
+    // Friendly tidy short mustache
+    ctx.fillStyle = '#6b7280';
+    ctx.strokeStyle = '#2d2026';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(cx - 26, cy + 20, 52, 14, 7);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // === MOUTH ===
   ctx.strokeStyle = '#2d2026';
-  ctx.lineWidth = 4;
+  ctx.lineWidth = 7.5;
+  const mouthY = role === 'director' ? cy + 44 : cy + 34;
+
   if (expression === 'love') {
     ctx.fillStyle = '#ff6b81';
     ctx.beginPath();
-    ctx.arc(cx, cy + 16, 12, 0, Math.PI);
+    ctx.arc(cx, mouthY - 4, 24, 0, Math.PI);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
   } else if (expression === 'fever') {
     // Cute "3" kiss / ecstatic smile
     ctx.beginPath();
-    ctx.arc(cx, cy + 15, 6, -Math.PI * 0.5, Math.PI * 0.5);
-    ctx.arc(cx, cy + 25, 6, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.arc(cx, mouthY - 4, 11, -Math.PI * 0.5, Math.PI * 0.5);
+    ctx.arc(cx, mouthY + 14, 11, -Math.PI * 0.5, Math.PI * 0.5);
     ctx.stroke();
   } else if (expression === 'panic') {
-    // Whistling "3" mouth
+    // Whistling "o" mouth
+    ctx.fillStyle = '#ffb3c6';
     ctx.beginPath();
-    ctx.arc(cx + 4, cy + 20, 5.5, 0, Math.PI * 2);
+    ctx.arc(cx + 8, mouthY + 6, 11, 0, Math.PI * 2);
+    ctx.fill();
     ctx.stroke();
   } else if (expression === 'caught' || expression === 'shocked') {
     ctx.fillStyle = '#e05263';
     ctx.beginPath();
-    ctx.ellipse(cx, cy + 22, 11, 13, 0, 0, Math.PI * 2);
+    ctx.ellipse(cx, mouthY + 10, 22, 26, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (expression === 'work' && role === 'boss') {
-    // Serious focused little curve
+    // Serious cute focused curve
     ctx.beginPath();
-    ctx.arc(cx, cy + 25, 8, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.arc(cx, mouthY + 14, 15, Math.PI * 1.15, Math.PI * 1.85);
     ctx.stroke();
   } else {
     // Gentle cute smile
     ctx.beginPath();
-    ctx.arc(cx, cy + 16, 9, Math.PI * 0.15, Math.PI * 0.85);
+    ctx.arc(cx, mouthY, 17, Math.PI * 0.15, Math.PI * 0.85);
     ctx.stroke();
   }
 
@@ -362,4 +455,53 @@ export function createFaceTexture(role, expression = 'work') {
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.needsUpdate = true;
   return texture;
+}
+
+const emotionBadgeCache = new Map();
+/**
+ * Create a cached 3D comic emotion sticker texture (e.g. 💦, 💖, 💋, 😱, ❗)
+ * for crisp floating emotion indicators above character heads.
+ */
+export function createEmotionBadgeTexture(emoji) {
+  if (emotionBadgeCache.has(emoji)) return emotionBadgeCache.get(emoji);
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+
+  // Round sticker badge with crisp black outline
+  ctx.fillStyle = '#ffffff';
+  ctx.strokeStyle = '#2d2026';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.arc(64, 60, 44, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Little speech tail
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.moveTo(52, 96);
+  ctx.lineTo(64, 118);
+  ctx.lineTo(76, 96);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Cover inner stroke join
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath();
+  ctx.arc(64, 60, 39, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.font = '52px system-ui, "Apple Color Emoji", "Segoe UI Emoji", sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(emoji, 64, 62);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  emotionBadgeCache.set(emoji, tex);
+  return tex;
 }

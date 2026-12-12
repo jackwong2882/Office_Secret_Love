@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import {
   createCartoonMesh,
-  createToonMaterial,
+  createFaceToonMaterial,
   createFaceTexture,
+  createEmotionBadgeTexture,
   OUTLINE_INK,
 } from './toonFactory.js';
 
@@ -91,36 +92,36 @@ export function createRose3D() {
 }
 
 /**
- * Cute outlined rolling office chair matching the concept art.
+ * Cute outlined rolling office chair with backrest set back cleanly to prevent torso clipping.
  */
 export function createOfficeChair(seatColor = 0xe8898b) {
   const chair = new THREE.Group();
 
-  // Cushion
+  // Cushion (lowered slightly so seated torso/legs sit cleanly above without clipping)
   const seat = createCartoonMesh(
-    new THREE.CylinderGeometry(0.36, 0.36, 0.11, 16),
+    new THREE.CylinderGeometry(0.35, 0.35, 0.1, 16),
     seatColor,
     { outlineScale: 1.07 }
   );
-  seat.position.y = 0.42;
+  seat.position.y = 0.36;
   chair.add(seat);
 
-  // Backrest
+  // Backrest moved back to z = -0.38 so front face clears 0.31-radius torso
   const back = createCartoonMesh(
-    new THREE.BoxGeometry(0.58, 0.52, 0.12),
+    new THREE.BoxGeometry(0.54, 0.46, 0.11),
     seatColor,
-    { outlineThickness: 0.035 }
+    { outlineThickness: 0.03 }
   );
-  back.position.set(0, 0.72, -0.3);
+  back.position.set(0, 0.65, -0.38);
   chair.add(back);
 
   // Stem
   const stem = createCartoonMesh(
-    new THREE.CylinderGeometry(0.055, 0.055, 0.32, 10),
+    new THREE.CylinderGeometry(0.055, 0.055, 0.28, 10),
     0x656c78,
     { outlineScale: 1.18 }
   );
-  stem.position.y = 0.22;
+  stem.position.y = 0.19;
   chair.add(stem);
 
   // 5-star caster legs
@@ -131,16 +132,16 @@ export function createOfficeChair(seatColor = 0xe8898b) {
       0x585f6b,
       { outlineThickness: 0.02 }
     );
-    leg.position.set(Math.sin(angle) * 0.16, 0.1, Math.cos(angle) * 0.16);
+    leg.position.set(Math.sin(angle) * 0.16, 0.095, Math.cos(angle) * 0.16);
     leg.rotation.y = angle;
     chair.add(leg);
 
     const wheel = createCartoonMesh(
-      new THREE.SphereGeometry(0.055, 8, 8),
+      new THREE.SphereGeometry(0.05, 8, 8),
       0x343840,
       { outlineScale: 1.18 }
     );
-    wheel.position.set(Math.sin(angle) * 0.3, 0.055, Math.cos(angle) * 0.3);
+    wheel.position.set(Math.sin(angle) * 0.3, 0.05, Math.cos(angle) * 0.3);
     chair.add(wheel);
   }
 
@@ -148,14 +149,15 @@ export function createOfficeChair(seatColor = 0xe8898b) {
 }
 
 /**
- * Core chibi character builder: short stature, big adorable head, stubby arms & legs, bold black outlines.
+ * Core chibi character builder: short stature, big adorable head, bright HD face,
+ * floating 3D emotion sticker sprite, stubby arms & legs, bold black outlines.
  */
 function buildBaseChibi(role, config) {
   const root = new THREE.Group();
   const bodyPivot = new THREE.Group();
   root.add(bodyPivot);
 
-  // Dynamic face textures cache
+  // Dynamic HD face textures cache
   const faceCache = {};
   const expressions = ['work', 'love', 'fever', 'panic', 'caught', 'suspicious', 'shocked'];
   expressions.forEach((expr) => {
@@ -167,13 +169,12 @@ function buildBaseChibi(role, config) {
   headGroup.position.set(0, 1.14, 0);
   bodyPivot.add(headGroup);
 
-  const headGeo = new THREE.SphereGeometry(0.5, 22, 18);
-  const headMat = createToonMaterial(0xffffff, {
-    map: faceCache[config.initialExpression || 'work'],
-  });
+  const headGeo = new THREE.SphereGeometry(0.5, 24, 20);
+  const headMat = createFaceToonMaterial(faceCache[config.initialExpression || 'work']);
   const headMesh = createCartoonMesh(headGeo, 0xffffff, {
     material: headMat,
     outlineScale: 1.065,
+    receiveShadow: false,
   });
   // Align sphere texture center (u=0.5) toward +Z
   headMesh.rotation.y = -Math.PI / 2;
@@ -187,6 +188,32 @@ function buildBaseChibi(role, config) {
   const rightEar = createCartoonMesh(earGeo, config.skinColor, { outlineScale: 1.16 });
   rightEar.position.set(0.48, -0.02, 0.0);
   headGroup.add(leftEar, rightEar);
+
+  // Floating 3D Emotion Sticker Sprite above head
+  const emotionMat = new THREE.SpriteMaterial({
+    map: createEmotionBadgeTexture('💖'),
+    transparent: true,
+    depthTest: false,
+  });
+  const emotionSprite = new THREE.Sprite(emotionMat);
+  emotionSprite.position.set(0, 1.94, 0);
+  emotionSprite.scale.set(0.62, 0.62, 1);
+  emotionSprite.visible = false;
+  emotionSprite.renderOrder = 10;
+  root.add(emotionSprite);
+
+  let currentEmotion = null;
+  const setEmotionIcon = (emoji) => {
+    if (currentEmotion === emoji) return;
+    currentEmotion = emoji;
+    if (!emoji) {
+      emotionSprite.visible = false;
+      return;
+    }
+    emotionMat.map = createEmotionBadgeTexture(emoji);
+    emotionMat.needsUpdate = true;
+    emotionSprite.visible = true;
+  };
 
   // TORSO (compact stubby torso)
   const torsoGeo = new THREE.CylinderGeometry(0.25, 0.31, 0.48, 16);
@@ -280,12 +307,14 @@ function buildBaseChibi(role, config) {
     rightArm,
     leftLeg,
     rightLeg,
+    emotionSprite,
     setExpression,
+    setEmotionIcon,
   };
 }
 
 /**
- * Build the Chibi Boss (小老闆): glasses, dark parted hair, tiny charcoal suit & red tie, optional rose!
+ * Build the Chibi Boss (小老闆): glasses, raised forehead bangs so eyes stay 100% clear, tiny charcoal suit & red tie, optional rose!
  */
 export function createBossCharacter() {
   const char = buildBaseChibi('boss', {
@@ -297,53 +326,53 @@ export function createBossCharacter() {
     initialExpression: 'work',
   });
 
-  // Hair cap + neat side-parted tufts
+  // Hair cap + neat side-parted tufts lifted cleanly above eyebrows
   const hairColor = 0x4b352c;
   const hairBack = createCartoonMesh(
-    new THREE.SphereGeometry(0.535, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    new THREE.SphereGeometry(0.535, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
     hairColor,
     { outlineScale: 1.06 }
   );
-  hairBack.position.set(0, 0.05, -0.04);
-  hairBack.rotation.x = -0.22;
+  hairBack.position.set(0, 0.07, -0.05);
+  hairBack.rotation.x = -0.28;
   char.headGroup.add(hairBack);
 
-  // Cute front bangs chunks
+  // Raised cute front bangs so eyebrows and big expressive eyes are 100% clear
   const bangL = createCartoonMesh(new THREE.SphereGeometry(0.24, 12, 10), hairColor, {
     outlineScale: 1.09,
   });
-  bangL.scale.set(1.2, 0.68, 0.8);
-  bangL.position.set(-0.22, 0.34, 0.32);
-  bangL.rotation.z = 0.25;
+  bangL.scale.set(1.15, 0.54, 0.72);
+  bangL.position.set(-0.22, 0.4, 0.28);
+  bangL.rotation.z = 0.24;
   char.headGroup.add(bangL);
 
-  const bangR = createCartoonMesh(new THREE.SphereGeometry(0.26, 12, 10), hairColor, {
+  const bangR = createCartoonMesh(new THREE.SphereGeometry(0.25, 12, 10), hairColor, {
     outlineScale: 1.09,
   });
-  bangR.scale.set(1.3, 0.72, 0.85);
-  bangR.position.set(0.18, 0.36, 0.31);
+  bangR.scale.set(1.22, 0.56, 0.75);
+  bangR.position.set(0.18, 0.41, 0.27);
   bangR.rotation.z = -0.2;
   char.headGroup.add(bangR);
 
-  // Iconic Round Black Glasses!
+  // Iconic Round Black Glasses — wider & thinner rim so big eyes pop right through!
   const glassesGroup = new THREE.Group();
-  glassesGroup.position.set(0, -0.02, 0.49);
+  glassesGroup.position.set(0, -0.01, 0.495);
   const rimMat = new THREE.MeshBasicMaterial({ color: OUTLINE_INK });
   const lensMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.18,
+    opacity: 0.08,
   });
-  [-0.17, 0.17].forEach((x) => {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.02, 8, 22), rimMat);
+  [-0.175, 0.175].forEach((x) => {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.016, 8, 24), rimMat);
     rim.position.set(x, 0, 0);
     glassesGroup.add(rim);
 
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.115, 18), lensMat);
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.135, 20), lensMat);
     lens.position.set(x, 0, -0.005);
     glassesGroup.add(lens);
   });
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.026, 0.026), rimMat);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.022, 0.022), rimMat);
   glassesGroup.add(bridge);
   char.headGroup.add(glassesGroup);
 
@@ -370,7 +399,7 @@ export function createBossCharacter() {
 }
 
 /**
- * Build the Sweetheart Girl Coworker (小美): warm brown hair, twin pigtails, pink hairclips, pastel pink sweater!
+ * Build the Sweetheart Girl Coworker (小美): warm brown hair, twin pigtails, raised bangs, pink hairclips, pastel pink sweater!
  */
 export function createGirlCharacter() {
   const char = buildBaseChibi('girl', {
@@ -394,23 +423,23 @@ export function createGirlCharacter() {
   // Hair cap
   const hairColor = 0x7b533e;
   const hairCap = createCartoonMesh(
-    new THREE.SphereGeometry(0.54, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.66),
+    new THREE.SphereGeometry(0.54, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.6),
     hairColor,
     { outlineScale: 1.06 }
   );
-  hairCap.position.set(0, 0.04, -0.04);
-  hairCap.rotation.x = -0.18;
+  hairCap.position.set(0, 0.06, -0.05);
+  hairCap.rotation.x = -0.24;
   char.headGroup.add(hairCap);
 
-  // Soft front bangs
+  // Soft raised front bangs so sparkling eyes are 100% unobstructed!
   [-0.22, 0, 0.22].forEach((x, idx) => {
     const bang = createCartoonMesh(
       new THREE.SphereGeometry(0.18, 12, 10),
       hairColor,
       { outlineScale: 1.09 }
     );
-    bang.scale.set(1.05, 0.85, 0.72);
-    bang.position.set(x, 0.33 + (idx === 1 ? 0.03 : 0), 0.36);
+    bang.scale.set(1.05, 0.58, 0.66);
+    bang.position.set(x, 0.39 + (idx === 1 ? 0.03 : 0), 0.32);
     char.headGroup.add(bang);
   });
 
@@ -442,14 +471,14 @@ export function createGirlCharacter() {
   });
   char.pigtails = pigtails;
 
-  // Two cute pink hairclips on her right side (viewer's left)
-  [0, 0.075].forEach((dy) => {
+  // Two cute pink hairclips neatly above forehead
+  [0, 0.07].forEach((dy) => {
     const clip = createCartoonMesh(
-      new THREE.BoxGeometry(0.16, 0.042, 0.045),
+      new THREE.BoxGeometry(0.15, 0.04, 0.042),
       0xff759e,
       { outlineThickness: 0.015 }
     );
-    clip.position.set(-0.34, 0.24 - dy, 0.38);
+    clip.position.set(-0.34, 0.3 - dy, 0.35);
     clip.rotation.z = -0.35;
     clip.rotation.y = -0.55;
     char.headGroup.add(clip);
@@ -473,19 +502,20 @@ export function createCoffeeCoworker() {
 
   const hairColor = 0x5c463b;
   const hair = createCartoonMesh(
-    new THREE.SphereGeometry(0.54, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    new THREE.SphereGeometry(0.54, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.58),
     hairColor,
     { outlineScale: 1.06 }
   );
-  hair.position.set(0, 0.05, -0.04);
+  hair.position.set(0, 0.07, -0.05);
+  hair.rotation.x = -0.22;
   char.headGroup.add(hair);
 
   // Messy goofy spikes
   [
-    [-0.25, 0.44, 0.22, 0.4],
-    [0.02, 0.52, 0.14, -0.1],
-    [0.28, 0.42, 0.2, -0.45],
-    [-0.4, 0.32, 0.05, 0.7],
+    [-0.25, 0.45, 0.18, 0.4],
+    [0.02, 0.53, 0.12, -0.1],
+    [0.28, 0.43, 0.18, -0.45],
+    [-0.4, 0.33, 0.04, 0.7],
   ].forEach(([x, y, z, rz]) => {
     const spike = createCartoonMesh(new THREE.ConeGeometry(0.13, 0.32, 8), hairColor, {
       outlineScale: 1.12,
@@ -549,11 +579,12 @@ export function createGossipCoworker() {
   // Neat bob hair
   const hairColor = 0x3e3242;
   const hair = createCartoonMesh(
-    new THREE.SphereGeometry(0.55, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.72),
+    new THREE.SphereGeometry(0.55, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.65),
     hairColor,
     { outlineScale: 1.06 }
   );
-  hair.position.set(0, 0.02, -0.04);
+  hair.position.set(0, 0.05, -0.05);
+  hair.rotation.x = -0.22;
   char.headGroup.add(hair);
 
   // Bright yellow headband
@@ -562,15 +593,15 @@ export function createGossipCoworker() {
     0xffca3a,
     { outlineScale: 1.12 }
   );
-  band.position.set(0, 0.08, 0.06);
+  band.position.set(0, 0.1, 0.06);
   band.rotation.x = -0.3;
   char.headGroup.add(band);
 
-  // Cat-eye glasses
+  // Cat-eye glasses (wide & crisp so her squinting eyes read clearly!)
   const rimMat = new THREE.MeshBasicMaterial({ color: 0xd9386a });
-  [-0.17, 0.17].forEach((x) => {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 8, 18), rimMat);
-    rim.position.set(x, -0.02, 0.49);
+  [-0.175, 0.175].forEach((x) => {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.13, 0.018, 8, 20), rimMat);
+    rim.position.set(x, -0.01, 0.495);
     char.headGroup.add(rim);
   });
 
@@ -582,6 +613,143 @@ export function createGossipCoworker() {
   );
   board.position.set(0, -0.22, 0.16);
   board.rotation.x = -0.4;
+  char.rightArm.add(board);
+
+  return char;
+}
+
+/**
+ * Coworker 3: Friendly Janitor Uncle (清潔阿伯) with blue overalls, cap & broom!
+ */
+export function createJanitorCoworker() {
+  const char = buildBaseChibi('janitor', {
+    skinColor: 0xf4ceae,
+    outfitColor: 0x3b82f6,
+    sleeveColor: 0xfef3c7,
+    pantsColor: 0x2563eb,
+    shoeColor: 0x4b382f,
+    initialExpression: 'work',
+  });
+
+  // Silver hair ring around sides & back
+  const hairColor = 0x9ca3af;
+  const sideHair = createCartoonMesh(
+    new THREE.SphereGeometry(0.535, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.56),
+    hairColor,
+    { outlineScale: 1.06 }
+  );
+  sideHair.position.set(0, 0.06, -0.05);
+  sideHair.rotation.x = -0.22;
+  char.headGroup.add(sideHair);
+
+  // Cute light-blue janitor cap + front visor
+  const capDome = createCartoonMesh(
+    new THREE.SphereGeometry(0.55, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.42),
+    0x60a5fa,
+    { outlineScale: 1.06 }
+  );
+  capDome.position.set(0, 0.14, 0);
+  char.headGroup.add(capDome);
+
+  const visor = createCartoonMesh(
+    new THREE.CylinderGeometry(0.32, 0.34, 0.05, 12, 1, false, -Math.PI * 0.4, Math.PI * 0.8),
+    0x2563eb,
+    { outlineThickness: 0.015 }
+  );
+  visor.position.set(0, 0.32, 0.38);
+  visor.rotation.x = 0.25;
+  char.headGroup.add(visor);
+
+  // Overalls pocket detail on chest
+  const pocket = createCartoonMesh(
+    new THREE.BoxGeometry(0.24, 0.18, 0.05),
+    0x1d4ed8,
+    { outlineThickness: 0.015 }
+  );
+  pocket.position.set(0, 0.52, 0.28);
+  char.bodyPivot.add(pocket);
+
+  // Broom held in right hand
+  const broom = new THREE.Group();
+  const handle = createCartoonMesh(
+    new THREE.CylinderGeometry(0.032, 0.032, 1.15, 8),
+    0xc98a4b,
+    { outlineScale: 1.18 }
+  );
+  handle.position.y = 0.2;
+  broom.add(handle);
+
+  const bristles = createCartoonMesh(
+    new THREE.ConeGeometry(0.18, 0.34, 10),
+    0xfbbf24,
+    { outlineScale: 1.1 }
+  );
+  bristles.position.y = -0.4;
+  broom.add(bristles);
+
+  broom.position.set(0.06, -0.18, 0.14);
+  broom.rotation.x = 0.28;
+  char.rightArm.add(broom);
+
+  return char;
+}
+
+/**
+ * Coworker 4: Director (總經理) with dark navy suit, gold tie, silver side hair tufts, thick silver glasses & clipboard!
+ */
+export function createDirectorCoworker() {
+  const char = buildBaseChibi('director', {
+    skinColor: 0xfbdac0,
+    outfitColor: 0x1e293b,
+    sleeveColor: 0x1e293b,
+    pantsColor: 0x0f172a,
+    shoeColor: 0x1e1b18,
+    initialExpression: 'suspicious',
+  });
+
+  // Silver side hair tufts (cute bald crown!)
+  const silver = 0xe2e8f0;
+  [-1, 1].forEach((side) => {
+    const tuft = createCartoonMesh(new THREE.SphereGeometry(0.16, 12, 10), silver, {
+      outlineScale: 1.1,
+    });
+    tuft.scale.set(0.7, 1.1, 1.3);
+    tuft.position.set(side * 0.45, 0.08, -0.05);
+    char.headGroup.add(tuft);
+  });
+
+  const backTuft = createCartoonMesh(new THREE.SphereGeometry(0.32, 14, 10), silver, {
+    outlineScale: 1.07,
+  });
+  backTuft.scale.set(1.2, 0.7, 0.65);
+  backTuft.position.set(0, 0.02, -0.35);
+  char.headGroup.add(backTuft);
+
+  // Thick silver rim executive glasses
+  const rimMat = new THREE.MeshBasicMaterial({ color: 0x94a3b8 });
+  [-0.175, 0.175].forEach((x) => {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.135, 0.02, 8, 22), rimMat);
+    rim.position.set(x, -0.01, 0.495);
+    char.headGroup.add(rim);
+  });
+
+  // Golden Tie!
+  const tie = createCartoonMesh(new THREE.ConeGeometry(0.065, 0.28, 4), 0xf59e0b, {
+    outlineScale: 1.18,
+  });
+  tie.rotation.x = Math.PI;
+  tie.scale.set(1, 1, 0.45);
+  tie.position.set(0, 0.58, 0.28);
+  char.bodyPivot.add(tie);
+
+  // Executive Clipboard in right hand
+  const board = createCartoonMesh(
+    new THREE.BoxGeometry(0.26, 0.34, 0.04),
+    0x7c2d12,
+    { outlineThickness: 0.018 }
+  );
+  board.position.set(0, -0.22, 0.16);
+  board.rotation.x = -0.38;
   char.rightArm.add(board);
 
   return char;
