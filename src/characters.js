@@ -1,0 +1,588 @@
+import * as THREE from 'three';
+import {
+  createCartoonMesh,
+  createToonMaterial,
+  createFaceTexture,
+  OUTLINE_INK,
+} from './toonFactory.js';
+
+/**
+ * Helper to create a 3D puffy cartoon heart mesh with outline.
+ */
+export function createHeart3D(color = 0xff5e8e, scale = 1, withOutline = true) {
+  const shape = new THREE.Shape();
+  shape.moveTo(0, -0.25);
+  shape.bezierCurveTo(0.32, 0.02, 0.36, 0.34, 0.16, 0.36);
+  shape.bezierCurveTo(0.05, 0.37, 0.0, 0.28, 0, 0.22);
+  shape.bezierCurveTo(0.0, 0.28, -0.05, 0.37, -0.16, 0.36);
+  shape.bezierCurveTo(-0.36, 0.34, -0.32, 0.02, 0, -0.25);
+
+  const extrudeSettings = {
+    depth: 0.12,
+    bevelEnabled: true,
+    bevelSegments: 2,
+    steps: 1,
+    bevelSize: 0.04,
+    bevelThickness: 0.04,
+  };
+  const geo = new THREE.ExtrudeGeometry(shape, extrudeSettings);
+  geo.center();
+  const mesh = createCartoonMesh(geo, color, {
+    outline: withOutline,
+    outlineScale: 1.12,
+    castShadow: false,
+  });
+  mesh.scale.setScalar(scale);
+  return mesh;
+}
+
+/**
+ * Cute 3D paper airplane for Lv.1 secret love note!
+ */
+export function createPaperAirplane3D() {
+  const group = new THREE.Group();
+  const wingGeo = new THREE.ConeGeometry(0.22, 0.56, 3);
+  wingGeo.rotateX(Math.PI / 2);
+  wingGeo.scale(1.2, 0.35, 1.0);
+  const plane = createCartoonMesh(wingGeo, 0xfff5f8, {
+    outlineScale: 1.09,
+    castShadow: false,
+  });
+  group.add(plane);
+
+  const miniHeart = createHeart3D(0xff4d88, 0.28, false);
+  miniHeart.position.set(0, 0.1, 0);
+  group.add(miniHeart);
+  return group;
+}
+
+/**
+ * Cute 3D rose for Lv.3 kneel proposal!
+ */
+export function createRose3D() {
+  const group = new THREE.Group();
+  const stem = createCartoonMesh(
+    new THREE.CylinderGeometry(0.024, 0.028, 0.52, 8),
+    0x3fa34d,
+    { outlineScale: 1.25 }
+  );
+  stem.position.y = 0.26;
+  group.add(stem);
+
+  const leaf = createCartoonMesh(
+    new THREE.SphereGeometry(0.08, 8, 8),
+    0x4cc45c,
+    { outlineScale: 1.18 }
+  );
+  leaf.scale.set(1.4, 0.45, 0.7);
+  leaf.position.set(0.09, 0.25, 0);
+  leaf.rotation.z = 0.5;
+  group.add(leaf);
+
+  const bud = createCartoonMesh(
+    new THREE.DodecahedronGeometry(0.14, 0),
+    0xff2a5f,
+    { outlineScale: 1.15 }
+  );
+  bud.position.y = 0.56;
+  group.add(bud);
+
+  return group;
+}
+
+/**
+ * Cute outlined rolling office chair matching the concept art.
+ */
+export function createOfficeChair(seatColor = 0xe8898b) {
+  const chair = new THREE.Group();
+
+  // Cushion
+  const seat = createCartoonMesh(
+    new THREE.CylinderGeometry(0.36, 0.36, 0.11, 16),
+    seatColor,
+    { outlineScale: 1.07 }
+  );
+  seat.position.y = 0.42;
+  chair.add(seat);
+
+  // Backrest
+  const back = createCartoonMesh(
+    new THREE.BoxGeometry(0.58, 0.52, 0.12),
+    seatColor,
+    { outlineThickness: 0.035 }
+  );
+  back.position.set(0, 0.72, -0.3);
+  chair.add(back);
+
+  // Stem
+  const stem = createCartoonMesh(
+    new THREE.CylinderGeometry(0.055, 0.055, 0.32, 10),
+    0x656c78,
+    { outlineScale: 1.18 }
+  );
+  stem.position.y = 0.22;
+  chair.add(stem);
+
+  // 5-star caster legs
+  for (let i = 0; i < 5; i++) {
+    const angle = (i / 5) * Math.PI * 2;
+    const leg = createCartoonMesh(
+      new THREE.BoxGeometry(0.06, 0.05, 0.34),
+      0x585f6b,
+      { outlineThickness: 0.02 }
+    );
+    leg.position.set(Math.sin(angle) * 0.16, 0.1, Math.cos(angle) * 0.16);
+    leg.rotation.y = angle;
+    chair.add(leg);
+
+    const wheel = createCartoonMesh(
+      new THREE.SphereGeometry(0.055, 8, 8),
+      0x343840,
+      { outlineScale: 1.18 }
+    );
+    wheel.position.set(Math.sin(angle) * 0.3, 0.055, Math.cos(angle) * 0.3);
+    chair.add(wheel);
+  }
+
+  return chair;
+}
+
+/**
+ * Core chibi character builder: short stature, big adorable head, stubby arms & legs, bold black outlines.
+ */
+function buildBaseChibi(role, config) {
+  const root = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  root.add(bodyPivot);
+
+  // Dynamic face textures cache
+  const faceCache = {};
+  const expressions = ['work', 'love', 'fever', 'panic', 'caught', 'suspicious', 'shocked'];
+  expressions.forEach((expr) => {
+    faceCache[expr] = createFaceTexture(role, expr);
+  });
+
+  // HEAD GROUP (big cute chibi proportion ~50% of total height!)
+  const headGroup = new THREE.Group();
+  headGroup.position.set(0, 1.14, 0);
+  bodyPivot.add(headGroup);
+
+  const headGeo = new THREE.SphereGeometry(0.5, 22, 18);
+  const headMat = createToonMaterial(0xffffff, {
+    map: faceCache[config.initialExpression || 'work'],
+  });
+  const headMesh = createCartoonMesh(headGeo, 0xffffff, {
+    material: headMat,
+    outlineScale: 1.065,
+  });
+  // Align sphere texture center (u=0.5) toward +Z
+  headMesh.rotation.y = -Math.PI / 2;
+  headMesh.scale.set(1.04, 0.96, 1.0);
+  headGroup.add(headMesh);
+
+  // Cute tiny ears
+  const earGeo = new THREE.SphereGeometry(0.11, 10, 10);
+  const leftEar = createCartoonMesh(earGeo, config.skinColor, { outlineScale: 1.16 });
+  leftEar.position.set(-0.48, -0.02, 0.0);
+  const rightEar = createCartoonMesh(earGeo, config.skinColor, { outlineScale: 1.16 });
+  rightEar.position.set(0.48, -0.02, 0.0);
+  headGroup.add(leftEar, rightEar);
+
+  // TORSO (compact stubby torso)
+  const torsoGeo = new THREE.CylinderGeometry(0.25, 0.31, 0.48, 16);
+  const torso = createCartoonMesh(torsoGeo, config.outfitColor, {
+    outlineScale: 1.08,
+  });
+  torso.position.set(0, 0.54, 0);
+  bodyPivot.add(torso);
+
+  // White collar
+  const collar = createCartoonMesh(
+    new THREE.TorusGeometry(0.19, 0.045, 8, 16),
+    0xffffff,
+    { outlineScale: 1.15 }
+  );
+  collar.rotation.x = Math.PI / 2;
+  collar.position.set(0, 0.74, 0.02);
+  bodyPivot.add(collar);
+
+  // STUBBY ARMS (short & cute)
+  const makeArm = (side) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.31, 0.68, 0);
+
+    const sleeve = createCartoonMesh(
+      new THREE.CapsuleGeometry(0.085, 0.16, 6, 10),
+      config.sleeveColor || config.outfitColor,
+      { outlineScale: 1.14 }
+    );
+    sleeve.position.set(0, -0.12, 0);
+    pivot.add(sleeve);
+
+    const hand = createCartoonMesh(
+      new THREE.SphereGeometry(0.082, 10, 10),
+      config.skinColor,
+      { outlineScale: 1.16 }
+    );
+    hand.position.set(0, -0.25, 0);
+    pivot.add(hand);
+
+    bodyPivot.add(pivot);
+    return pivot;
+  };
+  const leftArm = makeArm(-1);
+  const rightArm = makeArm(1);
+
+  // STUBBY LEGS (short & adorable!)
+  const makeLeg = (side) => {
+    const pivot = new THREE.Group();
+    pivot.position.set(side * 0.14, 0.32, 0);
+
+    const leg = createCartoonMesh(
+      new THREE.CapsuleGeometry(0.085, 0.14, 6, 10),
+      config.pantsColor,
+      { outlineScale: 1.14 }
+    );
+    leg.position.set(0, -0.12, 0);
+    pivot.add(leg);
+
+    const shoe = createCartoonMesh(
+      new THREE.SphereGeometry(0.095, 10, 10),
+      config.shoeColor,
+      { outlineScale: 1.15 }
+    );
+    shoe.scale.set(0.95, 0.72, 1.32);
+    shoe.position.set(0, -0.25, 0.04);
+    pivot.add(shoe);
+
+    bodyPivot.add(pivot);
+    return pivot;
+  };
+  const leftLeg = makeLeg(-1);
+  const rightLeg = makeLeg(1);
+
+  let currentExpr = config.initialExpression || 'work';
+  const setExpression = (expr) => {
+    if (currentExpr === expr) return;
+    if (faceCache[expr]) {
+      headMat.map = faceCache[expr];
+      headMat.needsUpdate = true;
+      currentExpr = expr;
+    }
+  };
+
+  return {
+    root,
+    bodyPivot,
+    headGroup,
+    torso,
+    leftArm,
+    rightArm,
+    leftLeg,
+    rightLeg,
+    setExpression,
+  };
+}
+
+/**
+ * Build the Chibi Boss (小老闆): glasses, dark parted hair, tiny charcoal suit & red tie, optional rose!
+ */
+export function createBossCharacter() {
+  const char = buildBaseChibi('boss', {
+    skinColor: 0xffe2cc,
+    outfitColor: 0x3b3e47,
+    sleeveColor: 0x3b3e47,
+    pantsColor: 0x32353d,
+    shoeColor: 0x4b342b,
+    initialExpression: 'work',
+  });
+
+  // Hair cap + neat side-parted tufts
+  const hairColor = 0x4b352c;
+  const hairBack = createCartoonMesh(
+    new THREE.SphereGeometry(0.535, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairColor,
+    { outlineScale: 1.06 }
+  );
+  hairBack.position.set(0, 0.05, -0.04);
+  hairBack.rotation.x = -0.22;
+  char.headGroup.add(hairBack);
+
+  // Cute front bangs chunks
+  const bangL = createCartoonMesh(new THREE.SphereGeometry(0.24, 12, 10), hairColor, {
+    outlineScale: 1.09,
+  });
+  bangL.scale.set(1.2, 0.68, 0.8);
+  bangL.position.set(-0.22, 0.34, 0.32);
+  bangL.rotation.z = 0.25;
+  char.headGroup.add(bangL);
+
+  const bangR = createCartoonMesh(new THREE.SphereGeometry(0.26, 12, 10), hairColor, {
+    outlineScale: 1.09,
+  });
+  bangR.scale.set(1.3, 0.72, 0.85);
+  bangR.position.set(0.18, 0.36, 0.31);
+  bangR.rotation.z = -0.2;
+  char.headGroup.add(bangR);
+
+  // Iconic Round Black Glasses!
+  const glassesGroup = new THREE.Group();
+  glassesGroup.position.set(0, -0.02, 0.49);
+  const rimMat = new THREE.MeshBasicMaterial({ color: OUTLINE_INK });
+  const lensMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.18,
+  });
+  [-0.17, 0.17].forEach((x) => {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.125, 0.02, 8, 22), rimMat);
+    rim.position.set(x, 0, 0);
+    glassesGroup.add(rim);
+
+    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.115, 18), lensMat);
+    lens.position.set(x, 0, -0.005);
+    glassesGroup.add(lens);
+  });
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.026, 0.026), rimMat);
+  glassesGroup.add(bridge);
+  char.headGroup.add(glassesGroup);
+
+  // Tiny Red Tie!
+  const tie = createCartoonMesh(
+    new THREE.ConeGeometry(0.06, 0.28, 4),
+    0xe03c4b,
+    { outlineScale: 1.18 }
+  );
+  tie.rotation.x = Math.PI;
+  tie.scale.set(1, 1, 0.45);
+  tie.position.set(0, 0.58, 0.28);
+  char.bodyPivot.add(tie);
+
+  // Hidden Rose in right hand (appears in Lv.3!)
+  const rose = createRose3D();
+  rose.position.set(0.02, -0.24, 0.12);
+  rose.rotation.x = 0.65;
+  rose.visible = false;
+  char.rightArm.add(rose);
+  char.rose = rose;
+
+  return char;
+}
+
+/**
+ * Build the Sweetheart Girl Coworker (小美): warm brown hair, twin pigtails, pink hairclips, pastel pink sweater!
+ */
+export function createGirlCharacter() {
+  const char = buildBaseChibi('girl', {
+    skinColor: 0xffe7d6,
+    outfitColor: 0xffadc6,
+    sleeveColor: 0xffadc6,
+    pantsColor: 0xffe7d6, // cute legs under skirt
+    shoeColor: 0x6f4a3c,
+    initialExpression: 'work',
+  });
+
+  // Cute brown skirt over lower torso
+  const skirt = createCartoonMesh(
+    new THREE.CylinderGeometry(0.24, 0.36, 0.24, 16),
+    0x7c5a4b,
+    { outlineScale: 1.07 }
+  );
+  skirt.position.set(0, 0.34, 0);
+  char.bodyPivot.add(skirt);
+
+  // Hair cap
+  const hairColor = 0x7b533e;
+  const hairCap = createCartoonMesh(
+    new THREE.SphereGeometry(0.54, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.66),
+    hairColor,
+    { outlineScale: 1.06 }
+  );
+  hairCap.position.set(0, 0.04, -0.04);
+  hairCap.rotation.x = -0.18;
+  char.headGroup.add(hairCap);
+
+  // Soft front bangs
+  [-0.22, 0, 0.22].forEach((x, idx) => {
+    const bang = createCartoonMesh(
+      new THREE.SphereGeometry(0.18, 12, 10),
+      hairColor,
+      { outlineScale: 1.09 }
+    );
+    bang.scale.set(1.05, 0.85, 0.72);
+    bang.position.set(x, 0.33 + (idx === 1 ? 0.03 : 0), 0.36);
+    char.headGroup.add(bang);
+  });
+
+  // Adorable Twin Low Pigtails (雙馬尾!)
+  const pigtails = [];
+  [-1, 1].forEach((side) => {
+    const pigPivot = new THREE.Group();
+    pigPivot.position.set(side * 0.5, -0.08, -0.12);
+
+    const tail = createCartoonMesh(
+      new THREE.ConeGeometry(0.17, 0.44, 12),
+      hairColor,
+      { outlineScale: 1.1 }
+    );
+    tail.position.set(side * 0.1, -0.12, 0);
+    tail.rotation.z = side * 0.58;
+    pigPivot.add(tail);
+
+    const tie = createCartoonMesh(
+      new THREE.TorusGeometry(0.08, 0.03, 8, 12),
+      0xff5c8a,
+      { outlineScale: 1.2 }
+    );
+    tie.rotation.y = Math.PI / 2;
+    pigPivot.add(tie);
+
+    char.headGroup.add(pigPivot);
+    pigtails.push(pigPivot);
+  });
+  char.pigtails = pigtails;
+
+  // Two cute pink hairclips on her right side (viewer's left)
+  [0, 0.075].forEach((dy) => {
+    const clip = createCartoonMesh(
+      new THREE.BoxGeometry(0.16, 0.042, 0.045),
+      0xff759e,
+      { outlineThickness: 0.015 }
+    );
+    clip.position.set(-0.34, 0.24 - dy, 0.38);
+    clip.rotation.z = -0.35;
+    clip.rotation.y = -0.55;
+    char.headGroup.add(clip);
+  });
+
+  return char;
+}
+
+/**
+ * Coworker 1: Goofy Coffee Guy (阿明) carrying mug & papers!
+ */
+export function createCoffeeCoworker() {
+  const char = buildBaseChibi('coffee', {
+    skinColor: 0xf8d8be,
+    outfitColor: 0xe6d4b8,
+    sleeveColor: 0xe6d4b8,
+    pantsColor: 0x6c655c,
+    shoeColor: 0x4c3a32,
+    initialExpression: 'work',
+  });
+
+  const hairColor = 0x5c463b;
+  const hair = createCartoonMesh(
+    new THREE.SphereGeometry(0.54, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.62),
+    hairColor,
+    { outlineScale: 1.06 }
+  );
+  hair.position.set(0, 0.05, -0.04);
+  char.headGroup.add(hair);
+
+  // Messy goofy spikes
+  [
+    [-0.25, 0.44, 0.22, 0.4],
+    [0.02, 0.52, 0.14, -0.1],
+    [0.28, 0.42, 0.2, -0.45],
+    [-0.4, 0.32, 0.05, 0.7],
+  ].forEach(([x, y, z, rz]) => {
+    const spike = createCartoonMesh(new THREE.ConeGeometry(0.13, 0.32, 8), hairColor, {
+      outlineScale: 1.12,
+    });
+    spike.position.set(x, y, z);
+    spike.rotation.z = rz;
+    char.headGroup.add(spike);
+  });
+
+  // Brown tie
+  const tie = createCartoonMesh(new THREE.ConeGeometry(0.05, 0.24, 4), 0x7b5c43, {
+    outlineScale: 1.2,
+  });
+  tie.rotation.x = Math.PI;
+  tie.scale.set(1, 1, 0.45);
+  tie.position.set(0, 0.58, 0.28);
+  char.bodyPivot.add(tie);
+
+  // Coffee mug in right hand
+  const mug = createCartoonMesh(
+    new THREE.CylinderGeometry(0.095, 0.085, 0.17, 12),
+    0xffffff,
+    { outlineScale: 1.14 }
+  );
+  mug.position.set(0, -0.25, 0.14);
+  const coffeeTop = new THREE.Mesh(
+    new THREE.CircleGeometry(0.08, 12),
+    new THREE.MeshBasicMaterial({ color: 0x5c3621 })
+  );
+  coffeeTop.rotation.x = -Math.PI / 2;
+  coffeeTop.position.y = 0.086;
+  mug.add(coffeeTop);
+  char.rightArm.add(mug);
+
+  // Stack of papers in left hand
+  const paper = createCartoonMesh(
+    new THREE.BoxGeometry(0.22, 0.28, 0.04),
+    0xfffdf9,
+    { outlineThickness: 0.018 }
+  );
+  paper.position.set(0, -0.22, 0.15);
+  paper.rotation.x = -0.35;
+  char.leftArm.add(paper);
+
+  return char;
+}
+
+/**
+ * Coworker 2: Gossip Patrol Colleague (美玲) with mint cardigan & yellow headband!
+ */
+export function createGossipCoworker() {
+  const char = buildBaseChibi('gossip', {
+    skinColor: 0xffdfc8,
+    outfitColor: 0x6ec9a7,
+    sleeveColor: 0x6ec9a7,
+    pantsColor: 0x4b5563,
+    shoeColor: 0x3b353c,
+    initialExpression: 'suspicious',
+  });
+
+  // Neat bob hair
+  const hairColor = 0x3e3242;
+  const hair = createCartoonMesh(
+    new THREE.SphereGeometry(0.55, 18, 14, 0, Math.PI * 2, 0, Math.PI * 0.72),
+    hairColor,
+    { outlineScale: 1.06 }
+  );
+  hair.position.set(0, 0.02, -0.04);
+  char.headGroup.add(hair);
+
+  // Bright yellow headband
+  const band = createCartoonMesh(
+    new THREE.TorusGeometry(0.52, 0.048, 8, 22, Math.PI),
+    0xffca3a,
+    { outlineScale: 1.12 }
+  );
+  band.position.set(0, 0.08, 0.06);
+  band.rotation.x = -0.3;
+  char.headGroup.add(band);
+
+  // Cat-eye glasses
+  const rimMat = new THREE.MeshBasicMaterial({ color: 0xd9386a });
+  [-0.17, 0.17].forEach((x) => {
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.022, 8, 18), rimMat);
+    rim.position.set(x, -0.02, 0.49);
+    char.headGroup.add(rim);
+  });
+
+  // Clipboard in right hand
+  const board = createCartoonMesh(
+    new THREE.BoxGeometry(0.24, 0.32, 0.04),
+    0xc9884f,
+    { outlineThickness: 0.018 }
+  );
+  board.position.set(0, -0.22, 0.16);
+  board.rotation.x = -0.4;
+  char.rightArm.add(board);
+
+  return char;
+}

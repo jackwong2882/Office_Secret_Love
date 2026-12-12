@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>辦公室秘密戀愛 — 3D 卡通一鍵小遊戲</title>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E%F0%9F%92%96%3C/text%3E%3C/svg%3E"
+    />
+    <meta
+      name="description"
+      content="超可愛 3D 黑邊卡通辦公室秘密戀愛遊戲！一鍵按住偷偷放閃，放開瞬間裝忙工作，手機直橫與電腦皆可即時暢玩！"
+    />
+  </head>
+  <body>
+    <div id="game-root">
+      <canvas id="scene-canvas"></canvas>
+      <div id="fever-vignette"></div>
+      <div id="bubbles-layer"></div>
+
+      <!-- Title / Cover Overlay with Borderless Centered Scrollable Menu -->
+      <div id="title-overlay">
+        <div class="game-logo-wrap">
+          <h1 class="game-title">辦公室秘密戀愛</h1>
+          <div class="game-subtitle">♥ 按住偷偷放閃 ・ 放開火速裝忙 ♥</div>
+        </div>
+
+        <nav class="center-menu-scroll" aria-label="主選單">
+          <button id="menu-new-game" class="menu-item-btn primary">
+            <span>▶</span><span>開始新遊戲</span>
+          </button>
+
+          <button id="menu-levels-toggle" class="menu-item-btn">
+            <span>★</span><span>選擇關卡 (3關)</span>
+          </button>
+          <div id="menu-levels-list" class="menu-subpanel hidden"></div>
+
+          <button id="menu-comic-btn" class="menu-item-btn">
+            <span>📖</span><span>觀看開場漫畫</span>
+          </button>
+
+          <button id="menu-howto-toggle" class="menu-item-btn">
+            <span>💡</span><span>簡單玩法</span>
+          </button>
+          <div id="menu-howto-box" class="menu-subpanel hidden">
+            <div class="howto-box">
+              <div>💖 <b>按住按鈕（或空白鍵）</b>：小老闆偷偷溜去找心儀同事放閃！按越久解鎖「紙飛機 → 抱抱 → 獻玫瑰 → 華爾滋 → 臉頰啾咪」！</div>
+              <div style="margin-top:6px;">💻 <b>放開按鈕</b>：瞬間彈回座位裝認真敲鍵盤！同事進門或窗外偷看時一定要先放手喔！</div>
+            </div>
+          </div>
+
+          <button id="menu-sound-btn" class="menu-item-btn">
+            <span id="menu-sound-icon">🔊</span><span id="menu-sound-text">音效：開啟</span>
+          </button>
+        </nav>
+
+        <div class="title-footer-hint">支援手機直向 / 橫向觸控與電腦空白鍵遊玩</div>
+      </div>
+
+      <!-- 4-Panel Sequential Story Comic -->
+      <div id="comic-overlay" class="hidden">
+        <div class="comic-topbar">
+          <div class="comic-heading">📖 辦公室的秘密故事</div>
+          <button id="comic-skip-btn">跳過 ⏭</button>
+        </div>
+
+        <div id="comic-grid"></div>
+
+        <div class="comic-footer">
+          <div id="comic-progress-hint">故事播放中…</div>
+          <button id="comic-continue-btn">開始秘密戀愛 ♥</button>
+        </div>
+      </div>
+
+      <!-- In-Game Minimal One-Button HUD -->
+      <div id="game-hud" class="hidden">
+        <div>
+          <div class="hud-top">
+            <div class="hud-left">
+              <button id="hud-home-btn" class="hud-icon-btn" title="返回主頁">🏠</button>
+              <div id="hud-stage-badge" class="stage-pill">第1關</div>
+            </div>
+
+            <div class="hud-center-progress">
+              <div class="score-bar-shell">
+                <div id="love-progress-fill"></div>
+                <div id="score-readout">♥ 0 / 950</div>
+              </div>
+            </div>
+
+            <div class="hud-right">
+              <div id="hud-lives" class="lives-row"></div>
+              <button id="hud-sound-btn" class="hud-icon-btn" title="音效開關">🔊</button>
+            </div>
+          </div>
+
+          <div class="hud-alerts">
+            <div id="combo-pill">✈️ Lv.1 傳情紙飛機 ×1.0</div>
+            <div id="danger-banner">
+              <div id="danger-text">🚪 有人來了！快放手！</div>
+              <div class="danger-bar-track">
+                <div id="danger-bar-fill"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="hud-bottom">
+          <button id="action-hold-btn">
+            <span id="action-btn-icon">💖</span>
+            <span id="action-btn-label">按住偷偷放閃</span>
+          </button>
+          <div class="control-micro-hint">按住按鈕 / 螢幕 / 空白鍵放閃 ・ 放開立刻裝忙</div>
+        </div>
+      </div>
+
+      <!-- Level Clear / Game Over Modal -->
+      <div id="result-overlay" class="hidden">
+        <div class="result-card">
+          <div id="result-emoji" class="result-emoji">🎉</div>
+          <div id="result-title" class="result-title">甜蜜過關！</div>
+          <div id="result-desc" class="result-desc">小老闆與小美的感情大幅升溫！</div>
+          <div class="result-stats">
+            <div>
+              <div id="stat-score" class="stat-val">1000</div>
+              <div class="stat-lbl">甜蜜分數</div>
+            </div>
+            <div>
+              <div id="stat-max-combo" class="stat-val">Lv.3</div>
+              <div class="stat-lbl">最高互動</div>
+            </div>
+            <div>
+              <div id="stat-dodges" class="stat-val">4</div>
+              <div class="stat-lbl">成功裝忙</div>
+            </div>
+          </div>
+          <div class="result-actions">
+            <button id="result-secondary-btn" class="result-btn secondary">返回主頁</button>
+            <button id="result-primary-btn" class="result-btn primary">下一關 ▶</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
