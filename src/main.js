@@ -5,6 +5,8 @@ import {
   LEVELS,
   COMBO_TIERS,
   MAX_LOVE_HEAT,
+  HEAT_GRACE_SECONDS,
+  HEAT_RELEASE_PENALTY,
   HEAT_DECAY_IDLE,
   HEAT_DECAY_DANGER,
   getComboTier,
@@ -336,7 +338,8 @@ const state = {
   score: 0,
   lives: 3,
   isHolding: false,
-  loveHeat: 0, // Persistent momentum meter across safe dodges!
+  loveHeat: 0, // Balanced momentum meter with grace + cool-down
+  releaseGraceTimer: 0,
   currentComboLevel: 0,
   maxComboReached: 1,
   dodges: 0,
@@ -475,6 +478,7 @@ function showTitleScreen() {
   state.screen = 'title';
   state.isHolding = false;
   state.loveHeat = 0;
+  state.releaseGraceTimer = 0;
   state.blackoutActive = false;
   state.goldenActive = false;
   sound.setBgmMode('idle');
@@ -489,7 +493,7 @@ function showTitleScreen() {
   resultOverlay.classList.add('hidden');
   feverVignette.classList.remove('active');
   eventPill.className = 'event-pill';
-  comboPill.classList.remove('visible', 'frozen');
+  comboPill.classList.remove('visible', 'frozen', 'cooling');
   dangerBanner.classList.remove('visible');
 
   Object.values(COWORKERS).forEach((cw) => {
@@ -547,17 +551,21 @@ function updateComboUi() {
     comboPillText.textContent = `${tier.icon} Lv.${tier.level} ${tier.name} ×${tier.multiplier.toFixed(1)}`;
     comboPill.style.background = tier.color;
     comboPill.classList.add('visible');
-    comboPill.classList.remove('frozen');
-  } else if (state.loveHeat > 0.18) {
-    const danger = isDangerPhase();
-    comboPillText.textContent = danger
-      ? `🔥 熱度鎖定保留中！${tier.icon} Lv.${tier.level}`
-      : `🔥 餘溫保留 ${tier.icon} Lv.${tier.level}`;
-    comboPill.style.background = '#e17055';
-    comboPill.classList.add('visible');
-    comboPill.classList.toggle('frozen', danger);
+    comboPill.classList.remove('frozen', 'cooling');
+  } else if (state.loveHeat > 0.15) {
+    if (state.releaseGraceTimer > 0) {
+      comboPillText.textContent = `🔥 餘溫保留 ${tier.icon} Lv.${tier.level}`;
+      comboPill.style.background = '#f59e0b';
+      comboPill.classList.add('visible', 'frozen');
+      comboPill.classList.remove('cooling');
+    } else {
+      comboPillText.textContent = `❄️ 熱度冷卻中 ${tier.icon} Lv.${tier.level}`;
+      comboPill.style.background = '#64748b';
+      comboPill.classList.add('visible', 'cooling');
+      comboPill.classList.remove('frozen');
+    }
   } else {
-    comboPill.classList.remove('visible', 'frozen');
+    comboPill.classList.remove('visible', 'frozen', 'cooling');
   }
 }
 
@@ -636,6 +644,7 @@ function startLevel(idx) {
   state.lives = lvl.maxLives;
   state.isHolding = false;
   state.loveHeat = 0;
+  state.releaseGraceTimer = 0;
   state.currentComboLevel = 0;
   state.maxComboReached = 1;
   state.dodges = 0;
@@ -752,13 +761,17 @@ function setHolding(holding) {
     }
     updateComboUi();
   } else {
-    // Instant snap back to work while preserving loveHeat momentum!
+    // Instant snap back to work with small release penalty + brief grace pause before cooling
     sound.playReleaseWork();
     if (isDangerPhase() && !state.blackoutActive) {
       sound.setBgmMode('danger');
     } else {
       sound.setBgmMode('play');
     }
+    state.loveHeat = Math.max(0, state.loveHeat - HEAT_RELEASE_PENALTY);
+    state.releaseGraceTimer = HEAT_GRACE_SECONDS;
+    state.currentComboLevel = getComboTier(state.loveHeat).level;
+
     officeEnv.paperPlane.visible = false;
     boss.rose.visible = false;
     feverVignette.classList.remove('active');
@@ -826,10 +839,11 @@ window.addEventListener('keyup', (e) => {
 function showResult(won) {
   state.screen = 'result';
   state.isHolding = false;
+  state.releaseGraceTimer = 0;
   state.blackoutActive = false;
   officeEnv.setBlackout(false);
   feverVignette.classList.remove('active');
-  comboPill.classList.remove('visible', 'frozen');
+  comboPill.classList.remove('visible', 'frozen', 'cooling');
   eventPill.className = 'event-pill';
   dangerBanner.classList.remove('visible');
   officeEnv.paperPlane.visible = false;
@@ -872,7 +886,7 @@ function showResult(won) {
     resultEmoji.textContent = '😱';
     resultTitle.textContent = '秘密戀情曝光啦！';
     resultDesc.textContent =
-      '同事看到你們偷偷放閃了！記得看到門口或窗外警告就立刻「放開」裝忙，熱度會幫你保留喔！';
+      '同事看到你們偷偷放閃了！記得看到門口或窗外警告就立刻「放開」裝忙，並把握時間重新累積熱度喔！';
     resultPrimaryBtn.textContent = '再試一次 💪';
     resultPrimaryBtn.onclick = () => {
       sound.playUiClick();
@@ -900,11 +914,12 @@ function triggerCaught() {
 
   state.isHolding = false;
   state.loveHeat = 0;
+  state.releaseGraceTimer = 0;
   state.currentComboLevel = 0;
   state.caughtFreezeTimer = 1.65;
 
   feverVignette.classList.remove('active');
-  comboPill.classList.remove('visible', 'frozen');
+  comboPill.classList.remove('visible', 'frozen', 'cooling');
   officeEnv.paperPlane.visible = false;
   boss.rose.visible = false;
 
@@ -1589,10 +1604,13 @@ function tick(now) {
           showResult(true);
         }
       } else {
-        // Released: Freeze loveHeat during coworker visits, decay gently during idle safe time!
-        const decayRate = isDangerPhase() ? HEAT_DECAY_DANGER : HEAT_DECAY_IDLE;
-        if (decayRate > 0 && state.loveHeat > 0) {
-          state.loveHeat = Math.max(0, state.loveHeat - decayRate * dt);
+        // Released: brief grace pause, then cool down steady (slower under danger, faster when idle)
+        if (state.releaseGraceTimer > 0) {
+          state.releaseGraceTimer = Math.max(0, state.releaseGraceTimer - dt);
+        } else if (state.loveHeat > 0) {
+          const baseDecay = isDangerPhase() ? HEAT_DECAY_DANGER : HEAT_DECAY_IDLE;
+          state.loveHeat = Math.max(0, state.loveHeat - baseDecay * (lvl.decayMult || 1.0) * dt);
+          state.currentComboLevel = getComboTier(state.loveHeat).level;
         }
         if (state.loveHeat > 0 || comboPill.classList.contains('visible')) {
           updateComboUi();

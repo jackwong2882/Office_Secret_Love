@@ -655,6 +655,10 @@ body {
   border-color: #ffd166;
 }
 
+#combo-pill.cooling {
+  border-color: #bae6fd;
+}
+
 .combo-heat-track {
   width: 148px;
   height: 6px;
