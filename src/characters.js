@@ -320,83 +320,113 @@ function buildBaseChibi(role, config) {
 }
 
 /**
- * Build the Chibi Boss (黃仁勳 Jensen Huang 風格): silver-gray hair, sleek glasses,
- * iconic black leather jacket & dark t-shirt, optional rose!
+ * Build the Chibi Boss (黃仁勳 Jensen Huang 風格): swept-back silver-white hair,
+ * sleek rectangular gunmetal glasses, iconic black leather moto jacket with lapels,
+ * silver zipper & subtle NVIDIA-green GPU pin!
  */
 export function createBossCharacter() {
   const char = buildBaseChibi('boss', {
     skinColor: 0xffe2cc,
-    outfitColor: 0x1b1c20, // Iconic black leather jacket!
-    sleeveColor: 0x1b1c20,
+    outfitColor: 0x18191d, // Iconic black leather moto jacket
+    sleeveColor: 0x18191d,
     pantsColor: 0x1e293b,
     shoeColor: 0x18181b,
     initialExpression: 'work',
   });
 
-  // Silver-gray swept hair cap + neat side-parted tufts
-  const hairColor = 0xb8c2cc;
+  // Swept-back silver-white hair (less babyish, more Jensen Huang!)
+  const hairColor = 0xdbe2ea;
   const hairBack = createCartoonMesh(
-    new THREE.SphereGeometry(0.535, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
+    new THREE.SphereGeometry(0.535, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.56),
     hairColor,
     { outlineScale: 1.06 }
   );
-  hairBack.position.set(0, 0.07, -0.05);
-  hairBack.rotation.x = -0.28;
+  hairBack.position.set(0, 0.08, -0.06);
+  hairBack.rotation.x = -0.32;
   char.headGroup.add(hairBack);
 
-  // Raised silver-gray front hair so eyebrows and big expressive eyes are 100% clear
-  const bangL = createCartoonMesh(new THREE.SphereGeometry(0.24, 12, 10), hairColor, {
-    outlineScale: 1.09,
+  // Swept-back top crest (clean forehead, mature executive silhouette)
+  const hairTop = createCartoonMesh(new THREE.SphereGeometry(0.38, 14, 10), hairColor, {
+    outlineScale: 1.07,
   });
-  bangL.scale.set(1.15, 0.54, 0.72);
-  bangL.position.set(-0.22, 0.4, 0.28);
-  bangL.rotation.z = 0.24;
-  char.headGroup.add(bangL);
+  hairTop.scale.set(1.18, 0.52, 1.05);
+  hairTop.position.set(0, 0.44, 0.06);
+  hairTop.rotation.x = -0.25;
+  char.headGroup.add(hairTop);
 
-  const bangR = createCartoonMesh(new THREE.SphereGeometry(0.25, 12, 10), hairColor, {
-    outlineScale: 1.09,
+  // Silver side temples
+  [-1, 1].forEach((side) => {
+    const temple = createCartoonMesh(new THREE.BoxGeometry(0.09, 0.24, 0.22), hairColor, {
+      outlineThickness: 0.015,
+    });
+    temple.position.set(side * 0.46, 0.14, 0.06);
+    char.headGroup.add(temple);
   });
-  bangR.scale.set(1.22, 0.56, 0.75);
-  bangR.position.set(0.18, 0.41, 0.27);
-  bangR.rotation.z = -0.2;
-  char.headGroup.add(bangR);
 
-  // Sleek thin-rim glasses so big expressive eyes pop right through!
+  // Signature sleek rectangular gunmetal glasses (NOT round!)
   const glassesGroup = new THREE.Group();
   glassesGroup.position.set(0, -0.01, 0.495);
-  const rimMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
+  const rimMat = new THREE.MeshBasicMaterial({ color: 0x27303f });
   const lensMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
     opacity: 0.08,
   });
   [-0.175, 0.175].forEach((x) => {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.014, 8, 24), rimMat);
-    rim.position.set(x, 0, 0);
-    glassesGroup.add(rim);
-
-    const lens = new THREE.Mesh(new THREE.CircleGeometry(0.135, 20), lensMat);
-    lens.position.set(x, 0, -0.005);
-    glassesGroup.add(lens);
+    const fw = 0.27;
+    const fh = 0.21;
+    const ft = 0.022;
+    const topBar = new THREE.Mesh(new THREE.BoxGeometry(fw, ft, ft), rimMat);
+    topBar.position.set(x, fh / 2, 0);
+    const botBar = new THREE.Mesh(new THREE.BoxGeometry(fw, ft * 0.85, ft), rimMat);
+    botBar.position.set(x, -fh / 2, 0);
+    const leftBar = new THREE.Mesh(new THREE.BoxGeometry(ft, fh, ft), rimMat);
+    leftBar.position.set(x - fw / 2, 0, 0);
+    const rightBar = new THREE.Mesh(new THREE.BoxGeometry(ft, fh, ft), rimMat);
+    rightBar.position.set(x + fw / 2, 0, 0);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(fw - 0.02, fh - 0.02), lensMat);
+    lens.position.set(x, 0, -0.004);
+    glassesGroup.add(topBar, botBar, leftBar, rightBar, lens);
   });
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.02), rimMat);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.022), rimMat);
+  bridge.position.set(0, 0.04, 0);
   glassesGroup.add(bridge);
   char.headGroup.add(glassesGroup);
 
-  // Iconic Leather Jacket front zipper + dark inner tee + subtle silver zipper pull
+  // Iconic Leather Moto Jacket: dark inner tee, silver center zipper, collar lapels & green GPU pin!
   const innerTee = new THREE.Mesh(
     new THREE.BoxGeometry(0.14, 0.36, 0.04),
-    new THREE.MeshBasicMaterial({ color: 0x2d3038 })
+    new THREE.MeshBasicMaterial({ color: 0x2a2d35 })
   );
   innerTee.position.set(0, 0.54, 0.28);
   char.bodyPivot.add(innerTee);
 
   const zipper = new THREE.Mesh(
     new THREE.BoxGeometry(0.028, 0.34, 0.045),
-    new THREE.MeshBasicMaterial({ color: 0xcbd5e1 })
+    new THREE.MeshBasicMaterial({ color: 0xd1d5db })
   );
   zipper.position.set(0, 0.52, 0.29);
   char.bodyPivot.add(zipper);
+
+  // Leather jacket collar lapels
+  [-1, 1].forEach((side) => {
+    const lapel = createCartoonMesh(
+      new THREE.BoxGeometry(0.11, 0.2, 0.05),
+      0x22252c,
+      { outlineThickness: 0.012 }
+    );
+    lapel.position.set(side * 0.13, 0.66, 0.26);
+    lapel.rotation.z = side * -0.28;
+    char.bodyPivot.add(lapel);
+  });
+
+  // Subtle NVIDIA-green GPU pin on jacket chest
+  const gpuPin = new THREE.Mesh(
+    new THREE.BoxGeometry(0.075, 0.055, 0.03),
+    new THREE.MeshBasicMaterial({ color: 0x76b900 })
+  );
+  gpuPin.position.set(0.16, 0.56, 0.3);
+  char.bodyPivot.add(gpuPin);
 
   // Hidden Rose in right hand (appears in Lv.3!)
   const rose = createRose3D();

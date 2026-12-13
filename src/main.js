@@ -687,6 +687,9 @@ function startLevel(idx) {
   comicOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   gameHud.classList.remove('hidden');
+  if (document.activeElement && typeof document.activeElement.blur === 'function') {
+    document.activeElement.blur();
+  }
 
   hudStageBadge.textContent = lvl.shortName;
   renderLives();
@@ -835,6 +838,9 @@ window.addEventListener('keydown', (e) => {
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' || e.code === 'Enter') {
+    if (state.screen === 'playing') {
+      e.preventDefault();
+    }
     if (state.isHolding) setHolding(false);
   }
 });
