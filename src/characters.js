@@ -96,12 +96,14 @@ export function createRose3D() {
  */
 export function createOfficeChair(seatColor = 0xe8898b) {
   const chair = new THREE.Group();
+  const seatMat = createFaceToonMaterial ? null : null;
+  const cushionMat = new THREE.MeshToonMaterial({ color: seatColor });
 
   // Cushion (lowered slightly so seated torso/legs sit cleanly above without clipping)
   const seat = createCartoonMesh(
     new THREE.CylinderGeometry(0.35, 0.35, 0.1, 16),
     seatColor,
-    { outlineScale: 1.07 }
+    { material: cushionMat, outlineScale: 1.07 }
   );
   seat.position.y = 0.36;
   chair.add(seat);
@@ -110,10 +112,14 @@ export function createOfficeChair(seatColor = 0xe8898b) {
   const back = createCartoonMesh(
     new THREE.BoxGeometry(0.54, 0.46, 0.11),
     seatColor,
-    { outlineThickness: 0.03 }
+    { material: cushionMat, outlineThickness: 0.03 }
   );
   back.position.set(0, 0.65, -0.38);
   chair.add(back);
+
+  chair.setColor = (hex) => {
+    cushionMat.color.setHex(hex);
+  };
 
   // Stem
   const stem = createCartoonMesh(
@@ -314,20 +320,21 @@ function buildBaseChibi(role, config) {
 }
 
 /**
- * Build the Chibi Boss (小老闆): glasses, raised forehead bangs so eyes stay 100% clear, tiny charcoal suit & red tie, optional rose!
+ * Build the Chibi Boss (黃仁勳 Jensen Huang 風格): silver-gray hair, sleek glasses,
+ * iconic black leather jacket & dark t-shirt, optional rose!
  */
 export function createBossCharacter() {
   const char = buildBaseChibi('boss', {
     skinColor: 0xffe2cc,
-    outfitColor: 0x3b3e47,
-    sleeveColor: 0x3b3e47,
-    pantsColor: 0x32353d,
-    shoeColor: 0x4b342b,
+    outfitColor: 0x1b1c20, // Iconic black leather jacket!
+    sleeveColor: 0x1b1c20,
+    pantsColor: 0x1e293b,
+    shoeColor: 0x18181b,
     initialExpression: 'work',
   });
 
-  // Hair cap + neat side-parted tufts lifted cleanly above eyebrows
-  const hairColor = 0x4b352c;
+  // Silver-gray swept hair cap + neat side-parted tufts
+  const hairColor = 0xb8c2cc;
   const hairBack = createCartoonMesh(
     new THREE.SphereGeometry(0.535, 20, 16, 0, Math.PI * 2, 0, Math.PI * 0.58),
     hairColor,
@@ -337,7 +344,7 @@ export function createBossCharacter() {
   hairBack.rotation.x = -0.28;
   char.headGroup.add(hairBack);
 
-  // Raised cute front bangs so eyebrows and big expressive eyes are 100% clear
+  // Raised silver-gray front hair so eyebrows and big expressive eyes are 100% clear
   const bangL = createCartoonMesh(new THREE.SphereGeometry(0.24, 12, 10), hairColor, {
     outlineScale: 1.09,
   });
@@ -354,17 +361,17 @@ export function createBossCharacter() {
   bangR.rotation.z = -0.2;
   char.headGroup.add(bangR);
 
-  // Iconic Round Black Glasses — wider & thinner rim so big eyes pop right through!
+  // Sleek thin-rim glasses so big expressive eyes pop right through!
   const glassesGroup = new THREE.Group();
   glassesGroup.position.set(0, -0.01, 0.495);
-  const rimMat = new THREE.MeshBasicMaterial({ color: OUTLINE_INK });
+  const rimMat = new THREE.MeshBasicMaterial({ color: 0x334155 });
   const lensMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
     opacity: 0.08,
   });
   [-0.175, 0.175].forEach((x) => {
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.016, 8, 24), rimMat);
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(0.145, 0.014, 8, 24), rimMat);
     rim.position.set(x, 0, 0);
     glassesGroup.add(rim);
 
@@ -372,20 +379,24 @@ export function createBossCharacter() {
     lens.position.set(x, 0, -0.005);
     glassesGroup.add(lens);
   });
-  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.022, 0.022), rimMat);
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.02, 0.02), rimMat);
   glassesGroup.add(bridge);
   char.headGroup.add(glassesGroup);
 
-  // Tiny Red Tie!
-  const tie = createCartoonMesh(
-    new THREE.ConeGeometry(0.06, 0.28, 4),
-    0xe03c4b,
-    { outlineScale: 1.18 }
+  // Iconic Leather Jacket front zipper + dark inner tee + subtle silver zipper pull
+  const innerTee = new THREE.Mesh(
+    new THREE.BoxGeometry(0.14, 0.36, 0.04),
+    new THREE.MeshBasicMaterial({ color: 0x2d3038 })
   );
-  tie.rotation.x = Math.PI;
-  tie.scale.set(1, 1, 0.45);
-  tie.position.set(0, 0.58, 0.28);
-  char.bodyPivot.add(tie);
+  innerTee.position.set(0, 0.54, 0.28);
+  char.bodyPivot.add(innerTee);
+
+  const zipper = new THREE.Mesh(
+    new THREE.BoxGeometry(0.028, 0.34, 0.045),
+    new THREE.MeshBasicMaterial({ color: 0xcbd5e1 })
+  );
+  zipper.position.set(0, 0.52, 0.29);
+  char.bodyPivot.add(zipper);
 
   // Hidden Rose in right hand (appears in Lv.3!)
   const rose = createRose3D();

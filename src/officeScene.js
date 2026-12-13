@@ -1697,6 +1697,16 @@ export function buildOfficeScene(scene) {
     winSkyMat.map = createWindowBackdropTexture(lvl.windowStyle || 'clouds');
     winSkyMat.needsUpdate = true;
 
+    // Subtle per-level office layout variation (desks, rug, cooler, partition)
+    const v = lvl.layoutVariant || 0;
+    const deskAngle = 0.08 + (v % 3) * 0.08;
+    bossDesk.group.rotation.y = Math.PI + deskAngle;
+    girlDesk.group.rotation.y = Math.PI - deskAngle;
+    rug.position.set(-2.55 + (v % 2 === 0 ? 0 : 0.25), 0.016, 0.45 + (v % 3 === 1 ? 0.2 : 0));
+    rug.rotation.y = (v % 3 === 2) ? 0.12 : 0;
+    cooler.position.set(-3.45, 0, v % 2 === 0 ? 2.35 : 1.95);
+    partitionMid.visible = v % 3 !== 2;
+
     Object.entries(roomDecorGroups).forEach(([key, grp]) => {
       grp.visible = key === style;
     });

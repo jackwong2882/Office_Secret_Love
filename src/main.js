@@ -483,6 +483,8 @@ function showTitleScreen() {
   state.goldenActive = false;
   sound.setBgmMode('idle');
   officeEnv.applyTheme(LEVELS[0]);
+  bossChair.setColor(LEVELS[0].theme.bossChairColor);
+  girlChair.setColor(LEVELS[0].theme.girlChairColor);
   buildLevelSelectMenu();
 
   menuLevelsList.classList.add('hidden');
@@ -655,6 +657,8 @@ function startLevel(idx) {
   state.blackoutTimer = 0;
 
   officeEnv.applyTheme(lvl);
+  bossChair.setColor(lvl.theme.bossChairColor || 0xe8898b);
+  girlChair.setColor(lvl.theme.girlChairColor || 0xff9eb5);
   officeEnv.doorPivot.rotation.y = 0;
   officeEnv.paperPlane.visible = false;
   boss.rose.visible = false;
