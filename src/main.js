@@ -26,32 +26,37 @@ import {
 import { buildOfficeScene } from './officeScene.js';
 import { ComicIntroController } from './comic.js';
 
-// === CLEARED PROGRESS PERSISTENCE ===
-const STORAGE_KEY = 'office_secret_love_cleared_v1';
-function loadClearedLevels() {
+// === 3-STAR PROGRESS PERSISTENCE ===
+const STORAGE_STARS_KEY = 'office_secret_love_stars_v2';
+function loadLevelStars() {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return new Set();
-    const arr = JSON.parse(raw);
-    return new Set(Array.isArray(arr) ? arr : []);
+    const raw = window.localStorage.getItem(STORAGE_STARS_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    return new Set();
+    return {};
   }
 }
-function saveClearedLevel(levelId) {
-  clearedLevels.add(levelId);
-  try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([...clearedLevels]));
-  } catch {
-    // Ignore storage errors in restricted contexts
+function saveLevelStars(levelId, stars) {
+  const prev = levelStars[levelId] || 0;
+  if (stars > prev) {
+    levelStars[levelId] = stars;
+    try {
+      window.localStorage.setItem(STORAGE_STARS_KEY, JSON.stringify(levelStars));
+    } catch {
+      // Ignore storage errors in sandboxed iframes
+    }
   }
 }
-const clearedLevels = loadClearedLevels();
+const levelStars = loadLevelStars();
 
 // === DOM REFERENCES ===
 const canvas = document.getElementById('scene-canvas');
 const feverVignette = document.getElementById('fever-vignette');
+const dodgeFlash = document.getElementById('dodge-flash');
 const bubblesLayer = document.getElementById('bubbles-layer');
+const popupsLayer = document.getElementById('popups-layer');
 
 const titleOverlay = document.getElementById('title-overlay');
 const menuNewGameBtn = document.getElementById('menu-new-game');
@@ -73,6 +78,7 @@ const loveProgressFill = document.getElementById('love-progress-fill');
 const scoreReadout = document.getElementById('score-readout');
 const hudLives = document.getElementById('hud-lives');
 const hudSoundBtn = document.getElementById('hud-sound-btn');
+const venueToast = document.getElementById('venue-toast');
 const comboPill = document.getElementById('combo-pill');
 const comboPillText = document.getElementById('combo-pill-text');
 const comboHeatFill = document.getElementById('combo-heat-fill');
@@ -83,9 +89,14 @@ const dangerBarFill = document.getElementById('danger-bar-fill');
 const actionHoldBtn = document.getElementById('action-hold-btn');
 const actionBtnIcon = document.getElementById('action-btn-icon');
 const actionBtnLabel = document.getElementById('action-btn-label');
+const skillBtn = document.getElementById('skill-btn');
+const skillBtnIcon = document.getElementById('skill-btn-icon');
+const skillBtnLabel = document.getElementById('skill-btn-label');
+const skillCdOverlay = document.getElementById('skill-cd-overlay');
 
 const resultOverlay = document.getElementById('result-overlay');
 const resultEmoji = document.getElementById('result-emoji');
+const resultStarsEl = document.getElementById('result-stars');
 const resultTitle = document.getElementById('result-title');
 const resultDesc = document.getElementById('result-desc');
 const statScore = document.getElementById('stat-score');
@@ -111,8 +122,10 @@ const scene = new THREE.Scene();
 scene.background = new THREE.Color(0xdcf4ff);
 
 const camera = new THREE.PerspectiveCamera(36, window.innerWidth / window.innerHeight, 0.1, 80);
+const raycaster = new THREE.Raycaster();
+const pointerNdc = new THREE.Vector2();
 
-// Build Office Diorama
+// Build Dynamic 10-Venue Scene Orchestrator
 const officeEnv = buildOfficeScene(scene);
 
 // Build Characters & Rolling Chairs
@@ -143,36 +156,37 @@ scene.add(
   director.root
 );
 
-// Verified Zero-Clipping Seat & Exterior Waypoints
-const BOSS_SEAT = new THREE.Vector3(-1.35, 0, -0.95);
-const GIRL_SEAT = new THREE.Vector3(2.05, 0, -0.95);
-const BOSS_AISLE_GATE = new THREE.Vector3(-0.3, 0, -0.9);
-const GIRL_AISLE_GATE = new THREE.Vector3(1.0, 0, -0.9);
-
-const DOOR_OUTSIDE = new THREE.Vector3(-4.85, 0, 0.25);
-const DOOR_INSIDE = new THREE.Vector3(-2.45, 0, 0.55);
-
-// Exterior hallway coordinates strictly behind back wall (z = -4.05, ledge top y = 0.88)
-const WIN_RIGHT_HIDE = new THREE.Vector3(3.35, 0.88, -4.05);
-const WIN_PEEK = new THREE.Vector3(1.85, 0.88, -4.05);
-const WIN_LEFT_HIDE = new THREE.Vector3(0.35, 0.88, -4.05);
-
 Object.values(COWORKERS).forEach((cw) => {
-  cw.root.position.copy(DOOR_OUTSIDE);
   cw.root.visible = false;
 });
+
+// === SQUASH & STRETCH JUICE SPRINGS ===
+const bossSquash = { val: 1, vel: 0 };
+const girlSquash = { val: 1, vel: 0 };
+function punchSquash(s, impulse = 0.28) {
+  s.val = 1 - impulse;
+  s.vel = impulse * 12;
+}
+function updateSquash(s, charObj, dt) {
+  const k = 170;
+  const damp = 14;
+  const force = (1 - s.val) * k;
+  s.vel += (force - s.vel * damp) * dt;
+  s.val += s.vel * dt;
+  const sy = Math.max(0.72, Math.min(1.3, s.val));
+  const sxz = 1 / Math.sqrt(sy);
+  charObj.bodyPivot.scale.set(sxz, sy, sxz);
+}
 
 // === MATH & SMOOTH ANIMATION HELPERS ===
 function easeInOutCubic(t) {
   const x = Math.max(0, Math.min(1, t));
   return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
 }
-
 function easeOutCubic(t) {
   const x = Math.max(0, Math.min(1, t));
   return 1 - Math.pow(1 - x, 3);
 }
-
 function lerpAngle(a, b, t) {
   let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
@@ -200,35 +214,37 @@ function applyWalkPose(actor, walkPhase, movingFactor = 1) {
 }
 
 /**
- * Route Boss & Sweetheart cleanly through the open center aisle so they NEVER clip through desks!
+ * Venue-aware zero-clipping movement: routes through aisle gates on classic office desks,
+ * or glides cleanly across open-floor venues!
  */
-function moveThroughAisle(charObj, chairObj, targetPos, targetYaw, dt, withChair = true) {
+function moveCharacter(charObj, chairObj, targetPos, targetYaw, dt, withChair = true) {
   const pos = charObj.root.position;
-  const isBoss = charObj === boss;
-  const gate = isBoss ? BOSS_AISLE_GATE : GIRL_AISLE_GATE;
-  const deskZoneX = isBoss ? pos.x < -0.68 : pos.x > 1.38;
-  const targetDeskZoneX = isBoss ? targetPos.x < -0.68 : targetPos.x > 1.38;
-
+  const venue = officeEnv.venueManager.getActive();
   let steer = targetPos;
-  if (pos.z < -0.5 && deskZoneX && targetPos.z > -0.45) {
-    // Exit desk sideways into open center aisle first
-    steer = gate;
-  } else if (pos.z > -0.45 && targetPos.z < -0.52 && targetDeskZoneX) {
-    // Enter open center aisle first before sliding behind desk
-    steer = gate;
+
+  if (venue && venue.hasAisleDesks) {
+    const isBoss = charObj === boss;
+    const gate = isBoss ? venue.aisleBoss : venue.aisleGirl;
+    const deskZoneX = isBoss ? pos.x < -0.68 : pos.x > 1.38;
+    const targetDeskZoneX = isBoss ? targetPos.x < -0.68 : targetPos.x > 1.38;
+    if (pos.z < -0.5 && deskZoneX && targetPos.z > -0.45) {
+      steer = gate;
+    } else if (pos.z > -0.45 && targetPos.z < -0.52 && targetDeskZoneX) {
+      steer = gate;
+    }
   }
 
-  const speed = steer === gate ? Math.min(1, dt * 13) : Math.min(1, dt * 10.5);
+  const speed = steer !== targetPos ? Math.min(1, dt * 13.5) : Math.min(1, dt * 11);
   pos.lerp(steer, speed);
   charObj.root.rotation.y = lerpAngle(charObj.root.rotation.y, targetYaw, Math.min(1, dt * 12));
 
-  if (withChair) {
+  if (withChair && venue && venue.useChairs) {
     chairObj.position.copy(pos);
     chairObj.rotation.y = charObj.root.rotation.y;
   }
 }
 
-// === FLOATING 3D SPEECH BUBBLES ===
+// === FLOATING SPEECH BUBBLES & ARCADE SCORE POPUPS ===
 function createSpeechBubbleEl() {
   const el = document.createElement('div');
   el.className = 'speech-bubble';
@@ -242,7 +258,7 @@ const bubbles = {
   coworker: { el: createSpeechBubbleEl(), timer: 0, target: coffeeGuy.root, offsetY: 2.15 },
 };
 
-function showBubble(who, text, style = '', duration = 2.0) {
+function showBubble(who, text, style = '', duration = 1.9) {
   const b = bubbles[who];
   if (!b) return;
   b.el.textContent = text;
@@ -258,6 +274,26 @@ function hideBubble(who) {
 }
 
 const projVec = new THREE.Vector3();
+function projectWorldToScreen(worldPos) {
+  projVec.copy(worldPos);
+  projVec.project(camera);
+  return {
+    x: (projVec.x * 0.5 + 0.5) * window.innerWidth,
+    y: (-projVec.y * 0.5 + 0.5) * window.innerHeight,
+  };
+}
+
+function spawnFloatingPopup(worldPos, text, variant = '') {
+  const el = document.createElement('div');
+  el.className = `float-popup ${variant}`;
+  el.textContent = text;
+  const pt = projectWorldToScreen(worldPos);
+  el.style.left = `${Math.max(85, Math.min(window.innerWidth - 85, pt.x))}px`;
+  el.style.top = `${Math.max(90, Math.min(window.innerHeight - 120, pt.y))}px`;
+  popupsLayer.appendChild(el);
+  setTimeout(() => el.remove(), 1080);
+}
+
 function updateBubbles(dt) {
   const w = window.innerWidth;
   const h = window.innerHeight;
@@ -273,17 +309,18 @@ function updateBubbles(dt) {
       projVec.project(camera);
       const sx = (projVec.x * 0.5 + 0.5) * w;
       const sy = (-projVec.y * 0.5 + 0.5) * h;
-      const clampedX = Math.max(82, Math.min(w - 82, sx));
-      const clampedY = Math.max(76, Math.min(h - 108, sy));
-      b.el.style.left = `${clampedX}px`;
-      b.el.style.top = `${clampedY}px`;
+      const halfBw = Math.min(w * 0.44, (b.el.offsetWidth || 150) * 0.5 + 10);
+      b.el.style.left = `${Math.max(halfBw, Math.min(w - halfBw, sx))}px`;
+      b.el.style.top = `${Math.max(88, Math.min(h - 120, sy))}px`;
     }
   });
 }
 
-// === SMART RESPONSIVE CAMERA (LOWER ELEVATION FOR CRYSTAL-CLEAR FACES & EYES) ===
+// === SMART RESPONSIVE CAMERA WITH JUICY ZOOM PUNCH & SHAKE ===
 const baseCamPos = new THREE.Vector3();
 const baseCamLook = new THREE.Vector3();
+let camPunch = 0;
+let camShake = 0;
 
 function updateResponsiveCamera() {
   const w = window.innerWidth;
@@ -294,33 +331,29 @@ function updateResponsiveCamera() {
   camera.aspect = aspect;
 
   if (aspect < 0.82) {
-    // Mobile Portrait: horizontal-FOV fit ensuring left doorway and right desk stay in view + clear faces
     camera.fov = 48;
     const vFovRad = THREE.MathUtils.degToRad(camera.fov);
     const hTan = Math.tan(vFovRad / 2) * aspect;
-    const desiredHalfWidth = 4.35;
-    const dist = Math.max(13.5, Math.min(22.0, desiredHalfWidth / Math.max(0.18, hTan)));
-    baseCamLook.set(-0.22, 0.6, -0.2);
+    const desiredHalfWidth = 4.55;
+    const dist = Math.max(13.8, Math.min(22.5, desiredHalfWidth / Math.max(0.18, hTan)));
+    baseCamLook.set(0.05, 0.62, -0.25);
     baseCamPos.set(
-      baseCamLook.x + dist * 0.11,
-      baseCamLook.y + dist * 0.44,
+      baseCamLook.x + dist * 0.06,
+      baseCamLook.y + dist * 0.45,
       baseCamLook.z + dist * 0.88
     );
   } else if (aspect < 1.18) {
-    // Tablet / Square
     camera.fov = 40;
-    baseCamLook.set(0.05, 0.88, -0.25);
-    baseCamPos.set(1.25, 5.9, 9.4);
+    baseCamLook.set(0.12, 0.88, -0.25);
+    baseCamPos.set(0.7, 5.9, 9.6);
   } else if (h < 540) {
-    // Mobile Landscape: lower camera tilt so faces & eyes stay large and alerts stay neatly above heads
     camera.fov = 38;
-    baseCamLook.set(0.12, 1.05, -0.25);
-    baseCamPos.set(1.25, 5.15, 8.55);
+    baseCamLook.set(0.15, 1.02, -0.25);
+    baseCamPos.set(0.75, 5.2, 8.7);
   } else {
-    // Desktop 16:9 and 16:10
     camera.fov = aspect >= 1.7 ? 35 : 37;
     baseCamLook.set(0.15, 0.96, -0.25);
-    baseCamPos.set(1.35, 5.2, 8.65);
+    baseCamPos.set(0.85, 5.3, 8.85);
   }
 
   camera.updateProjectionMatrix();
@@ -332,41 +365,55 @@ updateResponsiveCamera();
 
 // === GAME STATE ===
 const state = {
-  screen: 'title', // 'title' | 'comic' | 'playing' | 'result'
+  screen: 'title',
   hasSeenComic: false,
   levelIndex: 0,
   score: 0,
   lives: 3,
   isHolding: false,
-  loveHeat: 0, // Balanced momentum meter with grace + cool-down
+  loveHeat: 0,
   releaseGraceTimer: 0,
   currentComboLevel: 0,
   maxComboReached: 1,
   dodges: 0,
+  perfectDodges: 0,
   heartSpawnTimer: 0,
   petalSpawnTimer: 0,
+  ambientPetalTimer: 0,
   kissTimer: 0,
   lineTimer: 0,
   caughtFreezeTimer: 0,
-  fireworkTimer: 1.5,
-  // Level Gimmicks
+  hitstopTimer: 0,
+  fireworkTimer: 1.4,
+  venueToastTimer: 0,
+  // Interactive Mechanics
+  skillCooldown: 0,
+  distractTimer: 0,
+  cctvJamTimer: 0,
+  cctvStatus: { danger: false, warning: false },
+  cctvPerfectCooldown: 0,
+  bonusSpawnTimer: 5.5,
+  bonusMagnetTimer: 0,
+  // Level Events
   goldenActive: false,
   blackoutActive: false,
   blackoutTimer: 0,
   // Coworker Patrol AI
   patrol: {
     phase: 'idle', // 'idle' | 'warning' | 'entering' | 'watching' | 'leaving' | 'fakeout_warn' | 'fakeout_peek'
-    mode: 'door', // 'door' | 'window'
+    mode: 'door', // 'door' | 'alt'
     timer: 4.5,
     duration: 4.5,
     actor: coffeeGuy,
     actorKey: 'coffee',
     didCatchThisVisit: false,
+    didPerfectDodgeThisVisit: false,
     willFakeOut: false,
     didRelay: false,
     didBlackoutThisCycle: false,
     walkPhase: 0,
     leaveStartPos: new THREE.Vector3(),
+    leaveStartYaw: 0,
     fakeStartPos: new THREE.Vector3(),
     fakeStartYaw: 0,
   },
@@ -391,14 +438,16 @@ function isDangerPhase() {
 function buildLevelSelectMenu() {
   menuLevelsList.innerHTML = '';
   LEVELS.forEach((lvl, idx) => {
-    const cleared = clearedLevels.has(lvl.id);
+    const stars = levelStars[lvl.id] || 0;
+    const starText = stars > 0 ? '⭐'.repeat(stars) : '';
     const btn = document.createElement('button');
     btn.className = 'level-pick-btn';
     btn.innerHTML = `
       <div class="level-pick-header">
         <div class="level-pick-title">${lvl.name}</div>
-        ${cleared ? '<span class="level-pick-cleared">⭐ 已過關</span>' : ''}
+        ${starText ? `<span class="level-pick-stars">${starText}</span>` : ''}
       </div>
+      <span class="level-pick-badge">${lvl.badge}</span>
       <div class="level-pick-desc">${lvl.subtitle}（目標 ${lvl.targetScore} 分）</div>
     `;
     btn.addEventListener('click', () => {
@@ -481,8 +530,13 @@ function showTitleScreen() {
   state.releaseGraceTimer = 0;
   state.blackoutActive = false;
   state.goldenActive = false;
+  state.distractTimer = 0;
+  state.cctvJamTimer = 0;
   sound.setBgmMode('idle');
-  officeEnv.applyTheme(LEVELS[0]);
+
+  const v = officeEnv.applyTheme(LEVELS[0]);
+  bossChair.visible = v.useChairs;
+  girlChair.visible = v.useChairs;
   bossChair.setColor(LEVELS[0].theme.bossChairColor);
   girlChair.setColor(LEVELS[0].theme.girlChairColor);
   buildLevelSelectMenu();
@@ -495,8 +549,9 @@ function showTitleScreen() {
   resultOverlay.classList.add('hidden');
   feverVignette.classList.remove('active');
   eventPill.className = 'event-pill';
+  venueToast.classList.remove('visible');
   comboPill.classList.remove('visible', 'frozen', 'cooling');
-  dangerBanner.classList.remove('visible');
+  dangerBanner.classList.remove('visible', 'perfect-zone');
 
   Object.values(COWORKERS).forEach((cw) => {
     cw.root.visible = false;
@@ -507,7 +562,6 @@ function showTitleScreen() {
   girl.root.rotation.set(0, -0.65, 0);
   boss.setEmotionIcon(null);
   girl.setEmotionIcon(null);
-  officeEnv.doorPivot.rotation.y = 0;
   officeEnv.paperPlane.visible = false;
   boss.rose.visible = false;
   hideBubble('boss');
@@ -524,7 +578,7 @@ function showComic() {
   comicController.start();
 }
 
-// === LEVEL START & HUD UPDATES ===
+// === HUD & SKILL UPDATES ===
 function renderLives() {
   const maxL = currentLevel().maxLives;
   hudLives.innerHTML = '';
@@ -542,6 +596,19 @@ function updateScoreHud() {
   const pct = Math.min(100, (state.score / lvl.targetScore) * 100);
   loveProgressFill.style.width = `${pct}%`;
   scoreReadout.textContent = `♥ ${clamped} / ${lvl.targetScore}`;
+}
+
+function updateSkillUi() {
+  const lvl = currentLevel();
+  skillBtnIcon.textContent = lvl.skill.icon;
+  skillBtnLabel.textContent = lvl.skill.name;
+  if (state.skillCooldown > 0) {
+    skillBtn.classList.add('cooling');
+    skillCdOverlay.textContent = `${Math.ceil(state.skillCooldown)}s`;
+  } else {
+    skillBtn.classList.remove('cooling');
+    skillCdOverlay.textContent = '';
+  }
 }
 
 function updateComboUi() {
@@ -573,10 +640,13 @@ function updateComboUi() {
 
 function updateEventPillUi() {
   if (state.blackoutActive) {
-    eventPill.textContent = '⚡ 停電浪漫時刻！趁黑放閃 2× 分數！';
+    eventPill.textContent = '⚡ 停電聚光！趁黑放閃 2× 無敵加分！';
     eventPill.className = 'event-pill visible blackout';
+  } else if (state.distractTimer > 0 || state.cctvJamTimer > 0) {
+    eventPill.textContent = '🎯 干擾成功！趁同事分心盡情放閃！';
+    eventPill.className = 'event-pill visible jammed';
   } else if (state.goldenActive) {
-    eventPill.textContent = '✨ 同事買下午茶去啦！黃金放閃加速！';
+    eventPill.textContent = '✨ 黃金安全空檔！愛心熱度加速升溫！';
     eventPill.className = 'event-pill visible golden';
   } else {
     eventPill.className = 'event-pill';
@@ -598,21 +668,118 @@ function endBlackout() {
   updateEventPillUi();
 }
 
+// === TACTICAL DISTRACTION SKILL (BUTTON / E KEY / CLICK 3D PROP!) ===
+function triggerDistractionSkill() {
+  if (state.screen !== 'playing' || state.caughtFreezeTimer > 0) return;
+  if (state.skillCooldown > 0) return;
+
+  const lvl = currentLevel();
+  const venue = officeEnv.venueManager.getActive();
+  state.skillCooldown = lvl.skill.cooldown;
+  sound.playDistraction();
+  updateSkillUi();
+
+  if (venue && venue.distractionPos) {
+    officeEnv.spawnSteamBurst(venue.distractionPos, 0xfde047);
+    spawnFloatingPopup(venue.distractionPos, `${lvl.skill.icon} ${lvl.skill.name}！`, 'cyan');
+  }
+
+  if (lvl.skill.triggersBlackout) {
+    triggerBlackout(3.2);
+    showBubble('boss', lvl.skill.bubble, 'love', 1.8);
+    return;
+  }
+
+  // Distract patrolling coworker & jam CCTV!
+  state.distractTimer = 2.8;
+  if (lvl.hasCctv) {
+    state.cctvJamTimer = 3.6;
+    officeEnv.setCctvJammed(true);
+  }
+
+  const p = state.patrol;
+  if (isDangerPhase()) {
+    p.actor.setEmotionIcon('❓');
+    const dLines = COWORKER_LINES[p.actorKey]?.distracted || COWORKER_LINES.coffee.distracted;
+    showBubble('coworker', dLines[Math.floor(Math.random() * dLines.length)], '', 2.2);
+  } else {
+    // Even used proactively, buys +2.2s extra safe time!
+    p.timer += 2.2;
+    p.duration = Math.max(p.duration, p.timer);
+    showBubble('boss', lvl.skill.bubble, 'love', 1.8);
+  }
+  updateEventPillUi();
+  updateHoldButtonUi();
+}
+
+skillBtn.addEventListener('pointerdown', (e) => {
+  e.stopPropagation();
+  e.preventDefault();
+  sound.init();
+  triggerDistractionSkill();
+});
+
+// === BONUS PICKUP COLLECTOR ===
+function collectBonusDrop() {
+  if (!officeEnv.bonusState.active) return;
+  const kind = officeEnv.bonusState.kind;
+  const pos = officeEnv.bonusRoot.position.clone();
+  const lvl = currentLevel();
+
+  officeEnv.clearBonusDrop();
+  sound.playBonusPickup();
+  punchSquash(bossSquash, 0.24);
+  punchSquash(girlSquash, 0.24);
+
+  if (kind === 'mini_gpu') {
+    state.score += 250;
+    state.skillCooldown = 0; // Instant skill refresh!
+    updateSkillUi();
+    officeEnv.spawnBurst(pos, 16, [0x76b900, 0xa3e635, 0xffffff]);
+    spawnFloatingPopup(pos, '💚 RTX GPU +250！技能瞬充！', 'gpu');
+  } else if (kind === 'life_heart') {
+    if (state.lives < lvl.maxLives) {
+      state.lives++;
+      renderLives();
+      officeEnv.spawnBurst(pos, 16, [0xff2e63, 0xff85b3, 0xffffff]);
+      spawnFloatingPopup(pos, '❤️ 生命恢復 +1！', 'pink');
+    } else {
+      state.score += 320;
+      officeEnv.spawnBurst(pos, 16, [0xff2e63, 0xfde047, 0xffffff]);
+      spawnFloatingPopup(pos, '💖 滿血獎勵 +320！', 'pink');
+    }
+  } else {
+    state.score += 180;
+    state.loveHeat = Math.min(MAX_LOVE_HEAT, state.loveHeat + 0.95);
+    officeEnv.spawnBurst(pos, 16, [0xfde047, 0xffd166, 0xff6b9d]);
+    spawnFloatingPopup(pos, '💛 黃金愛心 +180！熱度飆升！', 'perfect');
+  }
+
+  updateScoreHud();
+  updateComboUi();
+  if (state.score >= lvl.targetScore) {
+    showResult(true);
+  }
+}
+
+// === COWORKER PATROL SCHEDULER ===
 function scheduleNextCoworker() {
   const lvl = currentLevel();
+  const venue = officeEnv.venueManager.getActive();
   const p = state.patrol;
   p.phase = 'idle';
   p.didCatchThisVisit = false;
+  p.didPerfectDodgeThisVisit = false;
   p.didRelay = false;
   p.didBlackoutThisCycle = false;
   p.walkPhase = 0;
   p.willFakeOut = Math.random() < lvl.fakeOutChance;
-  p.mode = Math.random() < lvl.windowPeekChance ? 'window' : 'door';
+  p.mode = venue && venue.altPatrol && Math.random() < lvl.altPatrolChance ? 'alt' : 'door';
 
   const isGolden = Math.random() < (lvl.goldenWindowChance || 0);
   state.goldenActive = isGolden;
   if (isGolden) {
-    p.timer = 5.6 + Math.random() * 1.6;
+    p.timer = 5.4 + Math.random() * 1.5;
     sound.playGoldenWindow();
   } else {
     p.timer =
@@ -632,7 +799,10 @@ function scheduleNextCoworker() {
     cw.headGroup.rotation.z = 0;
   });
 
-  dangerBanner.classList.remove('visible');
+  if (venue?.doorPatrol?.doorCtrl) venue.doorPatrol.doorCtrl.reset();
+  if (venue?.altPatrol?.slideCtrl) venue.altPatrol.slideCtrl.reset();
+
+  dangerBanner.classList.remove('visible', 'perfect-zone');
   actionHoldBtn.classList.remove('danger-pulse');
   updateEventPillUi();
 }
@@ -650,36 +820,45 @@ function startLevel(idx) {
   state.currentComboLevel = 0;
   state.maxComboReached = 1;
   state.dodges = 0;
+  state.perfectDodges = 0;
   state.caughtFreezeTimer = 0;
-  state.fireworkTimer = 1.4;
+  state.hitstopTimer = 0;
+  state.fireworkTimer = 1.2;
+  state.skillCooldown = 0;
+  state.distractTimer = 0;
+  state.cctvJamTimer = 0;
+  state.cctvPerfectCooldown = 0;
+  state.bonusSpawnTimer = 5.0;
+  state.bonusMagnetTimer = 0;
   state.goldenActive = false;
   state.blackoutActive = false;
   state.blackoutTimer = 0;
 
-  officeEnv.applyTheme(lvl);
+  const venue = officeEnv.applyTheme(lvl);
+  bossChair.visible = venue.useChairs;
+  girlChair.visible = venue.useChairs;
   bossChair.setColor(lvl.theme.bossChairColor || 0xe8898b);
   girlChair.setColor(lvl.theme.girlChairColor || 0xff9eb5);
-  officeEnv.doorPivot.rotation.y = 0;
+
   officeEnv.paperPlane.visible = false;
   boss.rose.visible = false;
   feverVignette.classList.remove('active');
 
-  boss.root.position.copy(BOSS_SEAT);
-  bossChair.position.copy(BOSS_SEAT);
-  boss.root.rotation.set(0, 0.14, 0);
-  bossChair.rotation.set(0, 0.14, 0);
+  boss.root.position.copy(venue.bossHome);
+  bossChair.position.copy(venue.bossHome);
+  boss.root.rotation.set(0, venue.bossHomeYaw, 0);
+  bossChair.rotation.set(0, venue.bossHomeYaw, 0);
 
-  girl.root.position.copy(GIRL_SEAT);
-  girlChair.position.copy(GIRL_SEAT);
-  girl.root.rotation.set(0, -0.14, 0);
-  girlChair.rotation.set(0, -0.14, 0);
+  girl.root.position.copy(venue.girlHome);
+  girlChair.position.copy(venue.girlHome);
+  girl.root.rotation.set(0, venue.girlHomeYaw, 0);
+  girlChair.rotation.set(0, venue.girlHomeYaw, 0);
 
   boss.setExpression('work');
   girl.setExpression('work');
   boss.setEmotionIcon(null);
   girl.setEmotionIcon(null);
-  officeEnv.bossDesk.setScreenMode('work');
-  officeEnv.girlDesk.setScreenMode('work');
+  venue.setScreenMode?.('work');
 
   menuLevelsList.classList.add('hidden');
   menuHowtoBox.classList.add('hidden');
@@ -687,40 +866,82 @@ function startLevel(idx) {
   comicOverlay.classList.add('hidden');
   resultOverlay.classList.add('hidden');
   gameHud.classList.remove('hidden');
+
+  // Fix Spacebar focus bug: blur any menu/result button so releasing Space never re-clicks it!
   if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
   }
 
   hudStageBadge.textContent = lvl.shortName;
+  venueToast.textContent = `📍 ${lvl.name} ・ ${lvl.badge}`;
+  venueToast.classList.add('visible');
+  state.venueToastTimer = 3.4;
+
   renderLives();
   updateScoreHud();
   updateComboUi();
+  updateSkillUi();
   updateHoldButtonUi();
-  dangerBanner.classList.remove('visible');
+  dangerBanner.classList.remove('visible', 'perfect-zone');
 
   hideBubble('boss');
   hideBubble('girl');
   hideBubble('coworker');
 
   scheduleNextCoworker();
-  // Give a friendly starting runway on every level
-  state.patrol.timer = Math.max(4.5, state.patrol.timer);
+  state.patrol.timer = Math.max(4.4, state.patrol.timer);
   state.patrol.duration = state.patrol.timer;
-  showBubble('boss', `${lvl.shortName}開始！趁沒人按住放閃♥`, 'love', 2.2);
+  showBubble('boss', `來到${lvl.shortName}！趁沒人放閃♥`, 'love', 2.2);
 
   sound.setBgmMode('play');
 }
 
-// === ONE-BUTTON HOLD INPUT (TOUCH + MOUSE + SPACEBAR) ===
+// === PERFECT DODGE TRIGGER ===
+function triggerPerfectDodge() {
+  const lvl = currentLevel();
+  const bonus = lvl.perfectDodgeBonus || 200;
+  state.perfectDodges++;
+  state.score += bonus;
+  state.hitstopTimer = 0.055; // Crisp 55ms arcade hitstop!
+  camPunch = 0.72;
+
+  // Preserve 100% heat + add adrenaline heat boost!
+  state.loveHeat = Math.min(MAX_LOVE_HEAT, state.loveHeat + 0.45);
+  state.releaseGraceTimer = HEAT_GRACE_SECONDS + 0.55;
+
+  sound.playPerfectDodge();
+  const venue = officeEnv.venueManager.getActive();
+  const center = venue ? venue.meetCenter : new THREE.Vector3(0.2, 0, 1.0);
+  officeEnv.spawnGoldenRing(center);
+  spawnFloatingPopup(
+    new THREE.Vector3(center.x, 2.0, center.z),
+    `⚡ 神閃避！+${bonus} 保溫！`,
+    'perfect'
+  );
+
+  dodgeFlash.classList.remove('flash');
+  void dodgeFlash.offsetWidth;
+  dodgeFlash.classList.add('flash');
+
+  updateScoreHud();
+  if (state.score >= lvl.targetScore) {
+    showResult(true);
+  }
+}
+
+// === ONE-BUTTON HOLD INPUT ===
 function updateHoldButtonUi() {
-  const isDanger = isDangerPhase() && !state.blackoutActive;
+  const isDanger =
+    ((isDangerPhase() && state.distractTimer <= 0) ||
+      (state.cctvStatus.danger || state.cctvStatus.warning)) &&
+    !state.blackoutActive;
 
   if (state.isHolding) {
     actionHoldBtn.classList.add('holding');
     if (isDanger) {
       actionHoldBtn.classList.add('danger-pulse');
-      actionBtnIcon.textContent = '✋';
-      actionBtnLabel.textContent = '有人來了！快放開！';
+      actionBtnIcon.textContent = '⚡';
+      actionBtnLabel.textContent = '快放開！搶神閃避！';
     } else {
       actionHoldBtn.classList.remove('danger-pulse');
       const tier = getComboTier(state.loveHeat);
@@ -728,11 +949,10 @@ function updateHoldButtonUi() {
       actionBtnLabel.textContent = `放閃中・${tier.name}`;
     }
   } else {
-    actionHoldBtn.classList.remove('holding');
-    actionHoldBtn.classList.remove('danger-pulse');
+    actionHoldBtn.classList.remove('holding', 'danger-pulse');
     if (isDanger) {
       actionBtnIcon.textContent = '💻';
-      actionBtnLabel.textContent = '正在裝忙…等同事走';
+      actionBtnLabel.textContent = '裝忙中…等危機解除';
     } else {
       actionBtnIcon.textContent = '💖';
       actionBtnLabel.textContent = '按住偷偷放閃';
@@ -748,114 +968,179 @@ function setHolding(holding) {
   if (state.isHolding === holding) return;
   state.isHolding = holding;
 
+  const venue = officeEnv.venueManager.getActive();
+
   if (holding) {
     sound.init();
     sound.playHoldStart();
+    punchSquash(bossSquash, 0.24);
+    punchSquash(girlSquash, 0.24);
     sound.setBgmMode(isDangerPhase() && !state.blackoutActive ? 'danger' : 'love');
     const tier = getComboTier(state.loveHeat);
     state.currentComboLevel = tier.level;
     state.maxComboReached = Math.max(state.maxComboReached, tier.level);
     state.heartSpawnTimer = 0.05;
     state.lineTimer = 0.25;
-    officeEnv.bossDesk.setScreenMode('love');
-    officeEnv.girlDesk.setScreenMode('love');
+    venue?.setScreenMode?.('love');
     boss.setExpression(tier.level >= 5 ? 'fever' : 'love');
     girl.setExpression(tier.level >= 5 ? 'fever' : 'love');
     boss.setEmotionIcon(tier.level >= 5 ? '💋' : '💖');
     girl.setEmotionIcon(tier.level >= 5 ? '💋' : '💖');
-    if (tier.level >= 5) {
-      feverVignette.classList.add('active');
-    }
+    if (tier.level >= 5) feverVignette.classList.add('active');
     updateComboUi();
   } else {
-    // Instant snap back to work with small release penalty + brief grace pause before cooling
-    sound.playReleaseWork();
-    if (isDangerPhase() && !state.blackoutActive) {
+    punchSquash(bossSquash, 0.22);
+    punchSquash(girlSquash, 0.22);
+
+    // Check PERFECT DODGE timing window!
+    const p = state.patrol;
+    const isPatrolClutch =
+      !state.blackoutActive &&
+      state.distractTimer <= 0 &&
+      !p.didPerfectDodgeThisVisit &&
+      ((p.phase === 'warning' && p.timer <= 0.55) ||
+        (p.phase === 'fakeout_warn' && p.timer <= 0.45));
+    const isCctvClutch =
+      !state.blackoutActive &&
+      state.cctvJamTimer <= 0 &&
+      state.cctvPerfectCooldown <= 0 &&
+      state.cctvStatus.warning;
+
+    if (isPatrolClutch) {
+      p.didPerfectDodgeThisVisit = true;
+      triggerPerfectDodge();
+    } else if (isCctvClutch) {
+      state.cctvPerfectCooldown = 3.2;
+      triggerPerfectDodge();
+    } else {
+      sound.playReleaseWork();
+      state.loveHeat = Math.max(0, state.loveHeat - HEAT_RELEASE_PENALTY);
+      state.releaseGraceTimer = HEAT_GRACE_SECONDS;
+    }
+
+    if (isDangerPhase() && !state.blackoutActive && state.distractTimer <= 0) {
       sound.setBgmMode('danger');
     } else {
       sound.setBgmMode('play');
     }
-    state.loveHeat = Math.max(0, state.loveHeat - HEAT_RELEASE_PENALTY);
-    state.releaseGraceTimer = HEAT_GRACE_SECONDS;
     state.currentComboLevel = getComboTier(state.loveHeat).level;
 
     officeEnv.paperPlane.visible = false;
     boss.rose.visible = false;
     feverVignette.classList.remove('active');
-    officeEnv.bossDesk.setScreenMode('work');
-    officeEnv.girlDesk.setScreenMode('work');
+    venue?.setScreenMode?.('work');
 
-    const dangerNow = isDangerPhase();
+    const dangerNow = isDangerPhase() || state.cctvStatus.danger;
     boss.setExpression(dangerNow ? 'panic' : 'work');
     girl.setExpression(dangerNow ? 'panic' : 'work');
     boss.setEmotionIcon(dangerNow ? '💦' : null);
     girl.setEmotionIcon(dangerNow ? '💦' : null);
     updateComboUi();
 
-    showBubble(
-      'boss',
-      WORK_LINES_BOSS[Math.floor(Math.random() * WORK_LINES_BOSS.length)],
-      '',
-      1.3
-    );
-    if (Math.random() > 0.35) {
+    if (!isPatrolClutch && !isCctvClutch) {
       showBubble(
-        'girl',
-        WORK_LINES_GIRL[Math.floor(Math.random() * WORK_LINES_GIRL.length)],
+        'boss',
+        WORK_LINES_BOSS[Math.floor(Math.random() * WORK_LINES_BOSS.length)],
         '',
-        1.2
+        1.25
       );
+      if (Math.random() > 0.4) {
+        showBubble(
+          'girl',
+          WORK_LINES_GIRL[Math.floor(Math.random() * WORK_LINES_GIRL.length)],
+          '',
+          1.15
+        );
+      }
     }
   }
   updateHoldButtonUi();
 }
 
-// Bind Pointer events on both the big button AND the 3D canvas for effortless mobile tapping!
-const onPressStart = (e) => {
+// Pointer input with 3D Raycast checking Bonus Drops & Distraction Props FIRST!
+const onCanvasPointerDown = (e) => {
   if (state.screen !== 'playing') return;
-  if (e.target.closest('.hud-icon-btn')) return;
+  if (e.target.closest('.hud-icon-btn') || e.target.closest('#skill-btn')) return;
+  e.preventDefault();
+  sound.init();
+
+  const rect = canvas.getBoundingClientRect();
+  pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+  pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(pointerNdc, camera);
+
+  // 1. Check Bonus Drop hit
+  if (officeEnv.bonusState.active) {
+    const bonusHits = raycaster.intersectObject(officeEnv.bonusRoot, true);
+    if (bonusHits.length > 0) {
+      collectBonusDrop();
+      return;
+    }
+  }
+
+  // 2. Check 3D Distraction Prop / Badge hit
+  const venue = officeEnv.venueManager.getActive();
+  if (venue && state.skillCooldown <= 0) {
+    const vHits = raycaster.intersectObject(venue.root, true);
+    if (vHits.some((h) => h.object.userData?.isDistractionProp)) {
+      triggerDistractionSkill();
+      return;
+    }
+  }
+
+  // 3. Default: Hold to Romance!
+  setHolding(true);
+};
+
+const onHoldBtnDown = (e) => {
+  if (state.screen !== 'playing') return;
   e.preventDefault();
   setHolding(true);
 };
+
 const onPressEnd = () => {
   if (state.isHolding) setHolding(false);
 };
 
-actionHoldBtn.addEventListener('pointerdown', onPressStart);
-canvas.addEventListener('pointerdown', onPressStart);
+actionHoldBtn.addEventListener('pointerdown', onHoldBtnDown);
+canvas.addEventListener('pointerdown', onCanvasPointerDown);
 window.addEventListener('pointerup', onPressEnd);
 window.addEventListener('pointercancel', onPressEnd);
 window.addEventListener('blur', onPressEnd);
 
-// Desktop keyboard support (Space / Enter)
+// Desktop keyboard support (Space/Enter = Hold, E/Shift = Distraction Skill)
 window.addEventListener('keydown', (e) => {
+  if (state.screen !== 'playing') return;
   if (e.code === 'Space' || e.code === 'Enter') {
-    if (state.screen === 'playing' && !e.repeat) {
+    e.preventDefault();
+    if (!e.repeat) setHolding(true);
+  } else if (e.code === 'KeyE' || e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
+    if (!e.repeat) {
       e.preventDefault();
-      setHolding(true);
+      triggerDistractionSkill();
     }
   }
 });
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space' || e.code === 'Enter') {
-    if (state.screen === 'playing') {
-      e.preventDefault();
-    }
+    if (state.screen === 'playing') e.preventDefault();
     if (state.isHolding) setHolding(false);
   }
 });
 
-// === RESULT MODAL ===
+// === RESULT MODAL WITH 3-STAR RATING ===
 function showResult(won) {
   state.screen = 'result';
   state.isHolding = false;
   state.releaseGraceTimer = 0;
   state.blackoutActive = false;
   officeEnv.setBlackout(false);
+  officeEnv.clearBonusDrop();
   feverVignette.classList.remove('active');
   comboPill.classList.remove('visible', 'frozen', 'cooling');
   eventPill.className = 'event-pill';
-  dangerBanner.classList.remove('visible');
+  venueToast.classList.remove('visible');
+  dangerBanner.classList.remove('visible', 'perfect-zone');
   officeEnv.paperPlane.visible = false;
   sound.setBgmMode('idle');
 
@@ -864,19 +1149,26 @@ function showResult(won) {
 
   statScore.textContent = String(Math.floor(state.score));
   statMaxCombo.textContent = `Lv.${state.maxComboReached}`;
-  statDodges.textContent = `${state.dodges} 次`;
+  statDodges.textContent = `${state.perfectDodges} 次`;
 
   if (won) {
-    saveClearedLevel(lvl.id);
+    let stars = 1;
+    if (state.lives >= 2 || state.maxComboReached >= 4) stars = 2;
+    if (state.lives === lvl.maxLives && (state.perfectDodges >= 1 || state.maxComboReached >= 5)) {
+      stars = 3;
+    }
+    saveLevelStars(lvl.id, stars);
+    resultStarsEl.textContent = '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
+
     sound.playLevelWin();
-    officeEnv.spawnBurst(new THREE.Vector3(0.35, 1.8, 0.5), 22);
+    officeEnv.spawnBurst(new THREE.Vector3(0.2, 1.8, 0.5), 24);
     if (isFinalLevel) {
-      officeEnv.spawnFirework(new THREE.Vector3(-0.6, 2.4, 0.4));
-      officeEnv.spawnFirework(new THREE.Vector3(1.2, 2.5, 0.4));
+      officeEnv.spawnFirework(new THREE.Vector3(-0.8, 2.5, 0.4));
+      officeEnv.spawnFirework(new THREE.Vector3(1.2, 2.6, 0.4));
       resultEmoji.textContent = '💍';
-      resultTitle.textContent = '十關全破！跨年煙火大結局！';
+      resultTitle.textContent = '十大場景全破！跨年大結局！';
       resultDesc.textContent =
-        '小老闆與小美成功通過十道浪漫考驗，成為全公司最甜蜜的秘密情侶！';
+        '皮衣老闆與小美在 10 大浪漫場景都順利秘密放閃成功，榮登全公司最強傳說情侶！';
       resultPrimaryBtn.textContent = '重玩第 1 關 ♥';
       resultPrimaryBtn.onclick = () => {
         sound.playUiClick();
@@ -884,20 +1176,21 @@ function showResult(won) {
       };
     } else {
       resultEmoji.textContent = '💖';
-      resultTitle.textContent = `${lvl.shortName} 甜蜜過關！`;
-      resultDesc.textContent = `好感度達標！下一關「${LEVELS[state.levelIndex + 1].name}」等著你們挑戰！`;
-      resultPrimaryBtn.textContent = '進入下一關 ▶';
+      resultTitle.textContent = `${lvl.shortName} 過關！`;
+      resultDesc.textContent = `下一站前往「${LEVELS[state.levelIndex + 1].name}」：${LEVELS[state.levelIndex + 1].badge}`;
+      resultPrimaryBtn.textContent = '前往新場景 ▶';
       resultPrimaryBtn.onclick = () => {
         sound.playUiClick();
         startLevel(state.levelIndex + 1);
       };
     }
   } else {
+    resultStarsEl.textContent = '☆☆☆';
     resultEmoji.textContent = '😱';
     resultTitle.textContent = '秘密戀情曝光啦！';
     resultDesc.textContent =
-      '同事看到你們偷偷放閃了！記得看到門口或窗外警告就立刻「放開」裝忙，並把握時間重新累積熱度喔！';
-    resultPrimaryBtn.textContent = '再試一次 💪';
+      '善用右下角「場景干擾技」引開同事或干擾監視器，並在警告最後 0.5 秒放開觸發神閃避喔！';
+    resultPrimaryBtn.textContent = '再挑戰一次 💪';
     resultPrimaryBtn.onclick = () => {
       sound.playUiClick();
       startLevel(state.levelIndex);
@@ -913,14 +1206,15 @@ function showResult(won) {
 }
 
 // === CAUGHT HANDLER ===
-function triggerCaught() {
+function triggerCaught(reason = 'coworker') {
   const p = state.patrol;
-  if (p.didCatchThisVisit) return;
-  p.didCatchThisVisit = true;
+  if (reason === 'coworker' && p.didCatchThisVisit) return;
+  if (reason === 'coworker') p.didCatchThisVisit = true;
 
   state.lives = Math.max(0, state.lives - 1);
   renderLives();
   sound.playCaught();
+  camShake = 0.55;
 
   state.isHolding = false;
   state.loveHeat = 0;
@@ -937,40 +1231,56 @@ function triggerCaught() {
   girl.setExpression('caught');
   boss.setEmotionIcon('😱');
   girl.setEmotionIcon('😱');
-  p.actor.setExpression('shocked');
-  p.actor.setEmotionIcon('❗');
 
-  const lines = COWORKER_LINES[p.actorKey]?.caught || COWORKER_LINES.coffee.caught;
-  showBubble('coworker', lines[Math.floor(Math.random() * lines.length)], 'danger', 1.7);
-  showBubble('boss', '呀！被發現了！！', 'danger', 1.5);
-  showBubble('girl', '完蛋了啦！！', 'danger', 1.5);
+  const venue = officeEnv.venueManager.getActive();
+  const center = venue ? venue.meetCenter : new THREE.Vector3(0.2, 0, 1.0);
+  spawnFloatingPopup(new THREE.Vector3(center.x, 2.2, center.z), '💔 被抓包了！！', 'pink');
+
+  if (reason === 'cctv') {
+    showBubble('boss', '📹 慘了！被監視器紅光拍到了！！', 'danger', 1.6);
+    showBubble('girl', '快關掉監視器啦！！', 'danger', 1.5);
+  } else {
+    p.actor.setExpression('shocked');
+    p.actor.setEmotionIcon('❗');
+    const lines = COWORKER_LINES[p.actorKey]?.caught || COWORKER_LINES.coffee.caught;
+    showBubble('coworker', lines[Math.floor(Math.random() * lines.length)], 'danger', 1.7);
+    showBubble('boss', '呀！被發現了！！', 'danger', 1.5);
+    showBubble('girl', '完蛋了啦！！', 'danger', 1.5);
+  }
   updateComboUi();
   updateHoldButtonUi();
 }
 
-// === SMOOTH COWORKER PATROL UPDATE (DOOR + CORRIDOR WINDOW + FAKE-OUT + RELAY + BLACKOUT) ===
+// === VENUE-AWARE PATROL ENGINE (DOOR / RIGHT DOOR / ELEVATOR / SHOJI / CORRIDOR GLASS) ===
 function updatePatrol(dt, elapsed) {
   const lvl = currentLevel();
+  const venue = officeEnv.venueManager.getActive();
+  if (!venue) return;
   const p = state.patrol;
   const actor = p.actor;
+  const doorCfg = venue.doorPatrol;
+  const altCfg = venue.altPatrol;
 
-  // Blackout timer management
+  // Blackout timer
   if (state.blackoutActive) {
     state.blackoutTimer -= dt;
-    if (state.blackoutTimer <= 0) {
-      endBlackout();
+    if (state.blackoutTimer <= 0) endBlackout();
+  }
+
+  // Distraction timer pauses coworker sight!
+  if (state.distractTimer > 0) {
+    state.distractTimer -= dt;
+    if (state.distractTimer <= 0) {
+      updateEventPillUi();
     }
   }
 
   if (p.phase === 'idle') {
-    officeEnv.doorPivot.rotation.y = THREE.MathUtils.lerp(
-      officeEnv.doorPivot.rotation.y,
-      0,
-      dt * 7
-    );
+    if (doorCfg?.doorCtrl) doorCfg.doorCtrl.reset();
+    if (altCfg?.slideCtrl) altCfg.slideCtrl.reset();
+
     p.timer -= dt;
 
-    // Random blackout surprise on Levels 5, 8, 10!
     if (
       lvl.blackoutChance > 0 &&
       !p.didBlackoutThisCycle &&
@@ -989,18 +1299,22 @@ function updatePatrol(dt, elapsed) {
       p.phase = 'warning';
       p.duration = lvl.warningDuration;
       p.timer = p.duration;
-      sound.playWarning(false);
+
+      if (p.mode === 'alt' && altCfg?.type === 'elevator') {
+        sound.playElevatorDing();
+        altCfg.slideCtrl?.setAlert?.(true);
+      } else {
+        sound.playWarning(false);
+      }
+
       sound.setBgmMode(state.blackoutActive ? 'love' : 'danger');
-      dangerText.textContent =
-        p.mode === 'window'
-          ? '👀 窗外走廊有腳步聲！快放手！'
-          : '🚪 有人要進門了！快放手！';
+      dangerText.textContent = p.mode === 'alt' && altCfg ? altCfg.alertText : doorCfg.alertText;
       dangerBanner.classList.add('visible');
 
-      if (p.mode === 'window') {
+      if (p.mode === 'alt' && altCfg) {
         actor.root.visible = true;
-        actor.root.position.copy(WIN_RIGHT_HIDE);
-        actor.root.rotation.y = -Math.PI / 2;
+        actor.root.position.copy(altCfg.start);
+        actor.root.rotation.y = altCfg.enterYaw;
         actor.setEmotionIcon('❓');
       }
       updateHoldButtonUi();
@@ -1014,29 +1328,38 @@ function updatePatrol(dt, elapsed) {
     const ratio = Math.max(0, p.timer / p.duration);
     dangerBarFill.style.width = `${ratio * 100}%`;
 
-    if (p.mode === 'door') {
-      officeEnv.doorPivot.rotation.y = Math.sin(elapsed * 40) * 0.05;
-      officeEnv.knob.scale.setScalar(1 + Math.sin(elapsed * 30) * 0.18);
+    // Highlight Golden Perfect-Dodge Window in the final 0.55s!
+    if (p.timer <= 0.55 && state.isHolding && !state.blackoutActive) {
+      dangerBanner.classList.add('perfect-zone');
+      dangerText.textContent = '⚡ 就是現在！放手觸發神閃避！';
     } else {
-      // Smoothly walk slightly behind right wall edge before entering window view
-      const prepT = easeInOutCubic(1 - ratio) * 0.25;
-      actor.root.position.lerpVectors(WIN_RIGHT_HIDE, WIN_PEEK, prepT);
-      actor.root.rotation.y = -Math.PI / 2;
-      p.walkPhase += dt * 11;
-      applyWalkPose(actor, p.walkPhase, 0.85);
+      dangerBanner.classList.remove('perfect-zone');
+    }
+
+    if (p.mode === 'door') {
+      doorCfg.doorCtrl?.setWiggle(elapsed);
+    } else if (altCfg) {
+      if (altCfg.type === 'window' || altCfg.type === 'walkin') {
+        const prepT = easeInOutCubic(1 - ratio) * 0.25;
+        actor.root.position.lerpVectors(altCfg.start, altCfg.peek, prepT);
+        actor.root.rotation.y = altCfg.enterYaw;
+        p.walkPhase += dt * 11;
+        applyWalkPose(actor, p.walkPhase, 0.85);
+      }
     }
 
     if (p.timer <= 0) {
-      officeEnv.knob.scale.setScalar(1);
+      dangerBanner.classList.remove('perfect-zone');
+      doorCfg.doorCtrl?.reset();
       p.phase = 'entering';
-      p.duration = p.mode === 'door' ? 0.9 : 0.85;
+      p.duration = 0.88;
       p.timer = p.duration;
       actor.root.visible = true;
       actor.setExpression('suspicious');
       actor.setEmotionIcon('👀');
       if (p.mode === 'door') {
-        actor.root.position.copy(DOOR_OUTSIDE);
-        actor.root.rotation.y = Math.PI / 2;
+        actor.root.position.copy(doorCfg.outside);
+        actor.root.rotation.y = doorCfg.enterYaw;
       }
       sound.playWarning(true);
     }
@@ -1050,25 +1373,29 @@ function updatePatrol(dt, elapsed) {
 
     if (p.mode === 'door') {
       const doorT = easeOutCubic(Math.min(1, t / 0.45));
-      officeEnv.doorPivot.rotation.y = THREE.MathUtils.lerp(0.15, 1.45, doorT);
+      doorCfg.doorCtrl?.setOpen(doorT);
       const walkT = easeInOutCubic(Math.max(0, (t - 0.1) / 0.9));
-      actor.root.position.lerpVectors(DOOR_OUTSIDE, DOOR_INSIDE, walkT);
-      // Turn smoothly toward desks near arrival
+      actor.root.position.lerpVectors(doorCfg.outside, doorCfg.inside, walkT);
       const turnT = easeInOutCubic(Math.max(0, (t - 0.65) / 0.35));
-      actor.root.rotation.y = lerpAngle(Math.PI / 2, 1.12, turnT);
+      actor.root.rotation.y = lerpAngle(doorCfg.enterYaw, doorCfg.watchYaw, turnT);
       applyWalkPose(actor, p.walkPhase, walkT < 0.98 ? 1 : 0.3);
-    } else {
-      // Walk along exterior corridor ledge strictly OUTSIDE back wall (z = -4.05)
-      const walkT = easeInOutCubic(t);
-      const startX = THREE.MathUtils.lerp(WIN_RIGHT_HIDE.x, WIN_PEEK.x, 0.25);
-      actor.root.position.set(
-        THREE.MathUtils.lerp(startX, WIN_PEEK.x, walkT),
-        WIN_PEEK.y,
-        WIN_PEEK.z
-      );
-      const turnT = easeInOutCubic(Math.max(0, (t - 0.65) / 0.35));
-      actor.root.rotation.y = lerpAngle(-Math.PI / 2, 0, turnT);
-      applyWalkPose(actor, p.walkPhase, walkT < 0.96 ? 1 : 0.25);
+    } else if (altCfg) {
+      if (altCfg.type === 'elevator') {
+        // Physically slide twin elevator / shoji doors apart, then step out!
+        const slideT = easeOutCubic(Math.min(1, t / 0.45));
+        altCfg.slideCtrl?.setOpen(slideT);
+        const walkT = easeInOutCubic(Math.max(0, (t - 0.2) / 0.8));
+        actor.root.position.lerpVectors(altCfg.start, altCfg.peek, walkT);
+        actor.root.rotation.y = lerpAngle(altCfg.enterYaw, altCfg.watchYaw, walkT);
+        applyWalkPose(actor, p.walkPhase, walkT < 0.98 ? 1 : 0.25);
+      } else {
+        const walkT = easeInOutCubic(t);
+        const startPos = new THREE.Vector3().lerpVectors(altCfg.start, altCfg.peek, 0.25);
+        actor.root.position.lerpVectors(startPos, altCfg.peek, walkT);
+        const turnT = easeInOutCubic(Math.max(0, (t - 0.65) / 0.35));
+        actor.root.rotation.y = lerpAngle(altCfg.enterYaw, altCfg.watchYaw, turnT);
+        applyWalkPose(actor, p.walkPhase, walkT < 0.96 ? 1 : 0.25);
+      }
     }
 
     if (p.timer <= 0) {
@@ -1079,9 +1406,9 @@ function updatePatrol(dt, elapsed) {
       applyWalkPose(actor, p.walkPhase, 0);
       dangerText.textContent = state.blackoutActive
         ? '⚡ 停電摸黑中！同事看不見！'
-        : p.mode === 'window'
-        ? '👀 同事在窗外盯著！裝忙！'
-        : '👀 同事在看！千萬別放閃！';
+        : p.mode === 'alt' && altCfg
+        ? altCfg.watchText
+        : doorCfg.watchText;
       dangerBarFill.style.width = '100%';
     }
     return;
@@ -1092,27 +1419,32 @@ function updatePatrol(dt, elapsed) {
     dangerBarFill.style.width = `${Math.max(0, (p.timer / p.duration) * 100)}%`;
 
     if (p.phase === 'fakeout_peek' && p.timer > p.duration - 0.45) {
-      // Smoothly step back in during first 0.45s of fake-out peek!
       const stepT = easeInOutCubic((p.duration - p.timer) / 0.45);
-      const dest = p.mode === 'door' ? DOOR_INSIDE : WIN_PEEK;
-      const destYaw = p.mode === 'door' ? 1.12 : 0;
+      const dest = p.mode === 'alt' && altCfg ? altCfg.peek : doorCfg.inside;
+      const destYaw = p.mode === 'alt' && altCfg ? altCfg.watchYaw : doorCfg.watchYaw;
       actor.root.position.lerpVectors(p.fakeStartPos, dest, stepT);
       actor.root.rotation.y = lerpAngle(p.fakeStartYaw, destYaw, stepT);
       p.walkPhase += dt * 13;
       applyWalkPose(actor, p.walkPhase, 0.9);
     } else {
       applyWalkPose(actor, p.walkPhase, 0);
-      actor.headGroup.rotation.y = Math.sin(elapsed * 4.2) * 0.36;
+      if (state.distractTimer > 0) {
+        // Coworker looks away distracted!
+        actor.headGroup.rotation.y = Math.sin(elapsed * 8) * 0.2 + 1.1;
+      } else {
+        actor.headGroup.rotation.y = Math.sin(elapsed * 4.2) * 0.36;
+      }
     }
 
     if (state.isHolding) {
       if (state.blackoutActive) {
-        // Blackout shields players from getting caught!
         if (Math.random() < dt * 0.9) {
           showBubble('coworker', '黑漆漆的…怎麼都看不見？', '', 1.2);
         }
+      } else if (state.distractTimer > 0) {
+        // Distracted coworker cannot catch!
       } else {
-        triggerCaught();
+        triggerCaught('coworker');
         return;
       }
     } else {
@@ -1127,7 +1459,7 @@ function updatePatrol(dt, elapsed) {
       actor.setExpression('work');
       actor.setEmotionIcon(null);
       p.phase = 'leaving';
-      p.duration = p.mode === 'door' ? 1.05 : 0.95;
+      p.duration = 0.98;
       p.timer = p.duration;
       p.leaveStartPos.copy(actor.root.position);
       p.leaveStartYaw = actor.root.rotation.y;
@@ -1138,12 +1470,7 @@ function updatePatrol(dt, elapsed) {
         updateScoreHud();
         sound.playSafeDodge();
         const safeLines = COWORKER_LINES[p.actorKey]?.safe || COWORKER_LINES.coffee.safe;
-        showBubble(
-          'coworker',
-          safeLines[Math.floor(Math.random() * safeLines.length)],
-          '',
-          1.45
-        );
+        showBubble('coworker', safeLines[Math.floor(Math.random() * safeLines.length)], '', 1.4);
         if (state.score >= lvl.targetScore) {
           showResult(true);
           return;
@@ -1160,28 +1487,33 @@ function updatePatrol(dt, elapsed) {
 
     if (p.mode === 'door') {
       const turnT = easeInOutCubic(Math.min(1, t / 0.2));
-      actor.root.rotation.y = lerpAngle(p.leaveStartYaw || 1.12, -Math.PI / 2, turnT);
+      actor.root.rotation.y = lerpAngle(p.leaveStartYaw, doorCfg.exitYaw, turnT);
       const walkT = easeInOutCubic(Math.max(0, Math.min(1, (t - 0.12) / 0.64)));
-      actor.root.position.lerpVectors(p.leaveStartPos, DOOR_OUTSIDE, walkT);
+      actor.root.position.lerpVectors(p.leaveStartPos, doorCfg.outside, walkT);
       applyWalkPose(actor, p.walkPhase, walkT > 0 && walkT < 0.99 ? 1 : 0);
-      // Close door smoothly ONLY AFTER coworker is safely outside!
       const closeT = easeInOutCubic(Math.max(0, (t - 0.74) / 0.26));
-      officeEnv.doorPivot.rotation.y = THREE.MathUtils.lerp(1.45, 0, closeT);
-    } else {
+      doorCfg.doorCtrl?.setOpen(1 - closeT);
+    } else if (altCfg) {
       const turnT = easeInOutCubic(Math.min(1, t / 0.22));
-      actor.root.rotation.y = lerpAngle(p.leaveStartYaw || 0, -Math.PI / 2, turnT);
-      const walkT = easeInOutCubic(Math.max(0, (t - 0.16) / 0.84));
-      actor.root.position.lerpVectors(p.leaveStartPos, WIN_LEFT_HIDE, walkT);
+      actor.root.rotation.y = lerpAngle(p.leaveStartYaw, altCfg.exitYaw, turnT);
+      const walkT = easeInOutCubic(Math.max(0, Math.min(1, (t - 0.12) / 0.66)));
+      actor.root.position.lerpVectors(p.leaveStartPos, altCfg.end, walkT);
       applyWalkPose(actor, p.walkPhase, walkT < 0.99 ? 1 : 0);
+      if (altCfg.type === 'elevator') {
+        const closeT = easeInOutCubic(Math.max(0, (t - 0.72) / 0.28));
+        altCfg.slideCtrl?.setOpen(1 - closeT);
+        if (closeT > 0.5) altCfg.slideCtrl?.setAlert?.(false);
+      }
     }
 
-    // Smooth Fake-out turnback mechanic (zero teleport!)
+    // Smooth Fake-out turnback
     if (
       p.willFakeOut &&
       !p.didCatchThisVisit &&
       !state.blackoutActive &&
-      t >= 0.54 &&
-      t <= 0.64
+      state.distractTimer <= 0 &&
+      t >= 0.52 &&
+      t <= 0.62
     ) {
       p.willFakeOut = false;
       p.fakeStartPos.copy(actor.root.position);
@@ -1189,11 +1521,12 @@ function updatePatrol(dt, elapsed) {
       p.phase = 'fakeout_warn';
       p.duration = 0.78;
       p.timer = p.duration;
+      p.didPerfectDodgeThisVisit = false;
       sound.playWarning(true);
       actor.setEmotionIcon('❗');
       dangerText.textContent = '⚠️ 假動作！同事突然回頭！！';
       dangerBanner.classList.add('visible');
-      showBubble('coworker', '等等…我忘記拿東西了！', 'danger', 1.25);
+      showBubble('coworker', '等等…我好像忘記東西了！', 'danger', 1.25);
       updateHoldButtonUi();
       return;
     }
@@ -1201,29 +1534,32 @@ function updatePatrol(dt, elapsed) {
     if (p.timer <= 0) {
       applyWalkPose(actor, p.walkPhase, 0);
 
-      // Level 9 & 10 Double Relay Twist: door coworker leaves -> window coworker peeks right after!
+      // Double Relay Twist on late levels
       if (
         p.mode === 'door' &&
+        altCfg &&
         !p.didRelay &&
         !p.didCatchThisVisit &&
         Math.random() < (lvl.doubleRelayChance || 0)
       ) {
         actor.root.visible = false;
         p.didRelay = true;
-        p.mode = 'window';
+        p.mode = 'alt';
         p.phase = 'warning';
         p.duration = 1.05;
         p.timer = p.duration;
+        p.didPerfectDodgeThisVisit = false;
         const key = lvl.coworkers[Math.floor(Math.random() * lvl.coworkers.length)];
         p.actorKey = key;
         p.actor = COWORKERS[key] || gossipLady;
         bubbles.coworker.target = p.actor.root;
         p.actor.root.visible = true;
-        p.actor.root.position.copy(WIN_RIGHT_HIDE);
-        p.actor.root.rotation.y = -Math.PI / 2;
+        p.actor.root.position.copy(altCfg.start);
+        p.actor.root.rotation.y = altCfg.enterYaw;
         p.actor.setEmotionIcon('❗');
-        sound.playWarning(true);
-        dangerText.textContent = '⚡ 雙重突襲！窗外有人接力偷看！';
+        if (altCfg.type === 'elevator') sound.playElevatorDing();
+        else sound.playWarning(true);
+        dangerText.textContent = `⚡ 雙重接力！${altCfg.alertText}`;
         dangerBanner.classList.add('visible');
         updateHoldButtonUi();
         return;
@@ -1243,36 +1579,47 @@ function updatePatrol(dt, elapsed) {
 
   if (p.phase === 'fakeout_warn') {
     p.timer -= dt;
-    const t = 1 - Math.max(0, p.timer / p.duration);
     dangerBarFill.style.width = `${Math.max(0, (p.timer / p.duration) * 100)}%`;
-    const lookBackYaw = p.mode === 'door' ? Math.PI / 2 : 0;
+    if (p.timer <= 0.45 && state.isHolding && !state.blackoutActive) {
+      dangerBanner.classList.add('perfect-zone');
+    } else {
+      dangerBanner.classList.remove('perfect-zone');
+    }
+    const t = 1 - Math.max(0, p.timer / p.duration);
+    const lookBackYaw = p.mode === 'alt' && altCfg ? altCfg.watchYaw : doorCfg.watchYaw;
     actor.root.rotation.y = lerpAngle(p.fakeStartYaw, lookBackYaw, easeOutCubic(Math.min(1, t * 2)));
     actor.headGroup.rotation.z = Math.sin(elapsed * 26) * 0.12;
     applyWalkPose(actor, p.walkPhase, 0);
 
     if (p.timer <= 0) {
+      dangerBanner.classList.remove('perfect-zone');
       actor.headGroup.rotation.z = 0;
       actor.setExpression('suspicious');
       actor.setEmotionIcon('👀');
       p.fakeStartPos.copy(actor.root.position);
       p.fakeStartYaw = actor.root.rotation.y;
       p.phase = 'fakeout_peek';
-      p.duration = 1.25;
+      p.duration = 1.2;
       p.timer = p.duration;
     }
   }
 }
 
-// === CHARACTER & 5-TIER ROMANCE ANIMATIONS (ZERO DESK / HEAD CLIPPING) ===
+// === CHARACTER & 5-TIER ROMANCE ANIMATIONS ===
 function animateCharacters(dt, elapsed) {
-  // Subtle ponytail bounce on Sweetheart
+  const venue = officeEnv.venueManager.getActive();
+  if (!venue) return;
+
+  updateSquash(bossSquash, boss, dt);
+  updateSquash(girlSquash, girl, dt);
+
   if (girl.pigtails) {
     girl.pigtails.forEach((p, idx) => {
       p.rotation.z = Math.sin(elapsed * 5 + idx) * 0.08;
     });
   }
 
-  // TITLE SCREEN LIVING DIORAMA ANIMATION
+  // TITLE SCREEN LIVING DIORAMA
   if (state.screen === 'title' || state.screen === 'comic') {
     boss.root.position.set(-1.55, 0, 1.05);
     bossChair.position.set(-1.55, 0, 1.05);
@@ -1300,7 +1647,6 @@ function animateCharacters(dt, elapsed) {
     return;
   }
 
-  // CAUGHT FREEZE SHAKE
   if (state.caughtFreezeTimer > 0) {
     boss.headGroup.rotation.z = Math.sin(elapsed * 40) * 0.12;
     girl.headGroup.rotation.z = -Math.sin(elapsed * 40) * 0.12;
@@ -1310,14 +1656,14 @@ function animateCharacters(dt, elapsed) {
   girl.headGroup.rotation.z = 0;
 
   if (!state.isHolding) {
-    // === FRANTIC PRETENDING TO WORK AT DESKS (CLEAN AISLE ROUTING + UPWARD HEAD TILT) ===
-    moveThroughAisle(boss, bossChair, BOSS_SEAT, 0.14, dt * 1.4, true);
-    moveThroughAisle(girl, girlChair, GIRL_SEAT, -0.14, dt * 1.4, true);
+    // === ACTING INNOCENT AT VENUE HOME SEATS ===
+    moveCharacter(boss, bossChair, venue.bossHome, venue.bossHomeYaw, dt * 1.45, true);
+    moveCharacter(girl, girlChair, venue.girlHome, venue.girlHomeYaw, dt * 1.45, true);
 
-    boss.bodyPivot.position.y = 0.08 + Math.sin(elapsed * 22) * 0.014;
-    girl.bodyPivot.position.y = 0.08 + Math.sin(elapsed * 20 + 1) * 0.014;
+    const baseSeatY = venue.seatOffsetY ?? 0.08;
+    boss.bodyPivot.position.y = baseSeatY + Math.sin(elapsed * 22) * 0.014;
+    girl.bodyPivot.position.y = baseSeatY + Math.sin(elapsed * 20 + 1) * 0.014;
 
-    // Rapid keyboard typing arms!
     boss.leftArm.rotation.x = -1.15 + Math.sin(elapsed * 32) * 0.24;
     boss.rightArm.rotation.x = -1.15 - Math.sin(elapsed * 32) * 0.24;
     boss.leftArm.rotation.z = 0.1;
@@ -1328,32 +1674,31 @@ function animateCharacters(dt, elapsed) {
     girl.leftArm.rotation.z = 0.1;
     girl.rightArm.rotation.z = -0.1;
 
-    // Seated legs cleanly forward under desk
     boss.leftLeg.rotation.x = -1.25;
     boss.rightLeg.rotation.x = -1.25;
     girl.leftLeg.rotation.x = -1.25;
     girl.rightLeg.rotation.x = -1.25;
 
-    // Tilt face slightly UP toward player so big eyes & expressions are super clear!
     boss.headGroup.rotation.x = -0.14;
     girl.headGroup.rotation.x = -0.14;
     return;
   }
 
-  // === HOLDING: ESCALATING 5-TIER SECRET ROMANCE ANIMATIONS ===
+  // === HOLDING: ESCALATING 5-TIER ROMANCE IN OPEN VENUE CENTER ===
   const tier = getComboTier(state.loveHeat);
   const lerpK = Math.min(1, dt * 8.5);
+  const mc = venue.meetCenter;
   boss.headGroup.rotation.x = -0.15;
   girl.headGroup.rotation.x = -0.15;
 
   if (tier.level === 1) {
-    // Lv.1: Sideways peek into open center gap + 3D Love Paper Airplane!
     boss.rose.visible = false;
-    moveThroughAisle(boss, bossChair, new THREE.Vector3(-0.35, 0, -0.82), 1.05, dt, true);
-    moveThroughAisle(girl, girlChair, new THREE.Vector3(1.05, 0, -0.82), -1.05, dt, true);
+    moveCharacter(boss, bossChair, venue.lv1Boss, 1.05, dt, true);
+    moveCharacter(girl, girlChair, venue.lv1Girl, -1.05, dt, true);
 
-    boss.bodyPivot.position.y = 0.08 + Math.abs(Math.sin(elapsed * 7)) * 0.05;
-    girl.bodyPivot.position.y = 0.08 + Math.abs(Math.sin(elapsed * 7 + 1)) * 0.05;
+    const baseSeatY = venue.seatOffsetY ?? 0.08;
+    boss.bodyPivot.position.y = baseSeatY + Math.abs(Math.sin(elapsed * 7)) * 0.05;
+    girl.bodyPivot.position.y = baseSeatY + Math.abs(Math.sin(elapsed * 7 + 1)) * 0.05;
     boss.rightArm.rotation.x = -1.6 + Math.sin(elapsed * 8) * 0.45;
     boss.leftArm.rotation.x = -0.5;
     girl.leftArm.rotation.x = -1.5 + Math.sin(elapsed * 8) * 0.2;
@@ -1362,44 +1707,42 @@ function animateCharacters(dt, elapsed) {
     const pt = (elapsed * 1.25) % 1;
     officeEnv.paperPlane.visible = true;
     officeEnv.paperPlane.position.set(
-      THREE.MathUtils.lerp(-0.2, 0.9, pt),
+      THREE.MathUtils.lerp(venue.lv1Boss.x + 0.15, venue.lv1Girl.x - 0.15, pt),
       1.38 + Math.sin(pt * Math.PI) * 0.72,
-      -0.65 + Math.sin(pt * Math.PI * 2) * 0.2
+      THREE.MathUtils.lerp(venue.lv1Boss.z, venue.lv1Girl.z, pt) + Math.sin(pt * Math.PI * 2) * 0.18
     );
     officeEnv.paperPlane.rotation.y = Math.PI / 2;
     officeEnv.paperPlane.rotation.x = -Math.cos(pt * Math.PI) * 0.42;
   } else if (tier.level === 2) {
-    // Lv.2: Rolling Chair Slide into Wide Center Aisle (distance 1.14 -> zero head clipping!)
     officeEnv.paperPlane.visible = false;
     boss.rose.visible = false;
 
-    moveThroughAisle(boss, bossChair, new THREE.Vector3(-0.22, 0, 0.65), 0.82, dt, true);
-    moveThroughAisle(girl, girlChair, new THREE.Vector3(0.92, 0, 0.65), -0.82, dt, true);
+    moveCharacter(boss, bossChair, new THREE.Vector3(mc.x - 0.57, 0, mc.z - 0.25), 0.85, dt, true);
+    moveCharacter(girl, girlChair, new THREE.Vector3(mc.x + 0.57, 0, mc.z - 0.25), -0.85, dt, true);
 
-    boss.bodyPivot.position.y = 0.1 + Math.abs(Math.sin(elapsed * 9)) * 0.07;
-    girl.bodyPivot.position.y = 0.1 + Math.abs(Math.sin(elapsed * 9 + 0.5)) * 0.07;
+    boss.bodyPivot.position.y = 0.08 + Math.abs(Math.sin(elapsed * 9)) * 0.07;
+    girl.bodyPivot.position.y = 0.08 + Math.abs(Math.sin(elapsed * 9 + 0.5)) * 0.07;
     boss.headGroup.rotation.z = -0.1 + Math.sin(elapsed * 6) * 0.05;
     girl.headGroup.rotation.z = 0.1 - Math.sin(elapsed * 6) * 0.05;
     boss.rightArm.rotation.x = -1.3;
     boss.leftArm.rotation.x = -1.3;
     girl.leftArm.rotation.x = -1.45;
     girl.rightArm.rotation.x = -1.45;
-    boss.leftLeg.rotation.x = -1.1 + Math.sin(elapsed * 12) * 0.28;
-    boss.rightLeg.rotation.x = -1.1 - Math.sin(elapsed * 12) * 0.28;
+    boss.leftLeg.rotation.x = -0.8 + Math.sin(elapsed * 12) * 0.28;
+    boss.rightLeg.rotation.x = -0.8 - Math.sin(elapsed * 12) * 0.28;
   } else if (tier.level === 3) {
-    // Lv.3: Chairs parked neatly at aisle entrance, Boss kneels ABOVE floor with 3D Rose!
     officeEnv.paperPlane.visible = false;
     boss.rose.visible = true;
 
-    bossChair.position.lerp(new THREE.Vector3(-0.42, 0, -0.82), lerpK);
-    bossChair.rotation.y = lerpAngle(bossChair.rotation.y, 0.35, lerpK);
-    girlChair.position.lerp(new THREE.Vector3(1.12, 0, -0.82), lerpK);
-    girlChair.rotation.y = lerpAngle(girlChair.rotation.y, -0.35, lerpK);
+    if (venue.useChairs) {
+      bossChair.position.lerp(venue.bossHome, lerpK);
+      girlChair.position.lerp(venue.girlHome, lerpK);
+    }
 
-    moveThroughAisle(boss, bossChair, new THREE.Vector3(-0.25, 0, 1.05), 1.15, dt, false);
-    moveThroughAisle(girl, girlChair, new THREE.Vector3(0.95, 0, 1.05), -1.15, dt, false);
+    moveCharacter(boss, bossChair, new THREE.Vector3(mc.x - 0.6, 0, mc.z), 1.15, dt, false);
+    moveCharacter(girl, girlChair, new THREE.Vector3(mc.x + 0.6, 0, mc.z), -1.15, dt, false);
 
-    boss.bodyPivot.position.y = 0.02; // strictly >= 0 so knees/shoes never sink into floor
+    boss.bodyPivot.position.y = 0.02;
     boss.leftLeg.rotation.x = -0.45;
     boss.rightLeg.rotation.x = 0.35;
     boss.rightArm.rotation.x = -1.7 + Math.sin(elapsed * 6) * 0.12;
@@ -1411,24 +1754,19 @@ function animateCharacters(dt, elapsed) {
     girl.leftArm.rotation.x = -2.2 + Math.sin(elapsed * 10) * 0.2;
     girl.rightArm.rotation.x = -2.2 - Math.sin(elapsed * 10) * 0.2;
   } else if (tier.level === 4) {
-    // Lv.4: Joyous Spinning Office Waltz in Center Aisle (radius 0.58 -> distance 1.16 -> zero head clipping!)
     officeEnv.paperPlane.visible = false;
     boss.rose.visible = false;
 
-    const cx = 0.35;
-    const cz = 1.15;
     const r = 0.58;
-    const spin = elapsed * 2.7;
-
+    const spin = elapsed * 2.8;
     boss.root.position.lerp(
-      new THREE.Vector3(cx + Math.cos(spin) * r, 0, cz + Math.sin(spin) * r),
+      new THREE.Vector3(mc.x + Math.cos(spin) * r, 0, mc.z + Math.sin(spin) * r),
       Math.min(1, dt * 12)
     );
     girl.root.position.lerp(
-      new THREE.Vector3(cx - Math.cos(spin) * r, 0, cz - Math.sin(spin) * r),
+      new THREE.Vector3(mc.x - Math.cos(spin) * r, 0, mc.z - Math.sin(spin) * r),
       Math.min(1, dt * 12)
     );
-    // Clean Y-only yaw facing each other (never corrupts rotation.x / rotation.z like lookAt!)
     boss.root.rotation.set(
       0,
       Math.atan2(girl.root.position.x - boss.root.position.x, girl.root.position.z - boss.root.position.z),
@@ -1442,7 +1780,6 @@ function animateCharacters(dt, elapsed) {
 
     boss.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 8)) * 0.16;
     girl.bodyPivot.position.y = Math.abs(Math.sin(elapsed * 8 + Math.PI / 2)) * 0.16;
-
     boss.leftArm.rotation.x = -1.45;
     boss.rightArm.rotation.x = -1.45;
     girl.leftArm.rotation.x = -1.45;
@@ -1452,7 +1789,6 @@ function animateCharacters(dt, elapsed) {
     girl.leftLeg.rotation.x = -Math.sin(elapsed * 10) * 0.42;
     girl.rightLeg.rotation.x = Math.sin(elapsed * 10) * 0.42;
   } else {
-    // Lv.5 FEVER: Adorable Tiptoe Cheek Kiss (distance 0.98..1.12 -> clear heart-eyes & blush faces!)
     officeEnv.paperPlane.visible = false;
     boss.rose.visible = false;
     boss.setExpression('fever');
@@ -1460,9 +1796,8 @@ function animateCharacters(dt, elapsed) {
 
     const kissPulse = Math.sin(elapsed * 7.5);
     const lean = Math.max(0, kissPulse) * 0.14;
-
-    moveThroughAisle(boss, bossChair, new THREE.Vector3(-0.2 + lean, 0, 1.06), 0.85, dt * 1.2, false);
-    moveThroughAisle(girl, girlChair, new THREE.Vector3(0.92, 0, 1.14), -0.62, dt * 1.2, false);
+    moveCharacter(boss, bossChair, new THREE.Vector3(mc.x - 0.55 + lean, 0, mc.z), 0.85, dt * 1.2, false);
+    moveCharacter(girl, girlChair, new THREE.Vector3(mc.x + 0.57, 0, mc.z + 0.06), -0.62, dt * 1.2, false);
 
     boss.bodyPivot.position.y = 0.08 + Math.max(0, kissPulse) * 0.14;
     boss.headGroup.rotation.x = -0.14 + Math.max(0, kissPulse) * 0.12;
@@ -1479,9 +1814,9 @@ function animateCharacters(dt, elapsed) {
 
     state.kissTimer -= dt;
     if (state.kissTimer <= 0) {
-      state.kissTimer = 0.85;
+      state.kissTimer = 0.82;
       sound.playKiss();
-      officeEnv.spawnBurst(new THREE.Vector3(0.38, 1.72, 1.12), 10);
+      officeEnv.spawnBurst(new THREE.Vector3(mc.x, 1.72, mc.z), 12);
     }
   }
 }
@@ -1492,21 +1827,85 @@ let elapsed = 0;
 
 function tick(now) {
   requestAnimationFrame(tick);
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
+  const rawDt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
+
+  // Hitstop freeze frame for juicy Perfect Dodge impact!
+  if (state.hitstopTimer > 0) {
+    state.hitstopTimer -= rawDt;
+    renderer.render(scene, camera);
+    return;
+  }
+
+  const dt = rawDt;
   elapsed += dt;
 
   if (state.screen === 'playing') {
     const lvl = currentLevel();
+    const venue = officeEnv.venueManager.getActive();
 
-    // Level 10 celebratory fireworks outside the window
-    if (lvl.id === 10) {
+    // Venue intro toast auto-hide
+    if (state.venueToastTimer > 0) {
+      state.venueToastTimer -= dt;
+      if (state.venueToastTimer <= 0) venueToast.classList.remove('visible');
+    }
+
+    // Skill cooldown tick
+    if (state.skillCooldown > 0) {
+      state.skillCooldown = Math.max(0, state.skillCooldown - dt);
+      updateSkillUi();
+    }
+
+    // CCTV Jam timer
+    if (state.cctvJamTimer > 0) {
+      state.cctvJamTimer -= dt;
+      if (state.cctvJamTimer <= 0) {
+        officeEnv.setCctvJammed(false);
+        updateEventPillUi();
+      }
+    }
+    if (state.cctvPerfectCooldown > 0) state.cctvPerfectCooldown -= dt;
+
+    // Ambient venue particles (Lv.8 Sakura falling petals, Lv.9 Snowflakes, Lv.10 Fireworks!)
+    if (lvl.venueId === 'sakura_tatami') {
+      state.ambientPetalTimer -= dt;
+      if (state.ambientPetalTimer <= 0) {
+        state.ambientPetalTimer = 0.28;
+        officeEnv.spawnPetal(new THREE.Vector3(0.4, 0, -0.5), 0xff9ec7);
+      }
+    } else if (lvl.venueId === 'winter_chalet') {
+      state.ambientPetalTimer -= dt;
+      if (state.ambientPetalTimer <= 0) {
+        state.ambientPetalTimer = 0.25;
+        officeEnv.spawnPetal(new THREE.Vector3(1.85, 0, -4.15), 0xffffff);
+      }
+    } else if (lvl.venueId === 'nye_rooftop_stage') {
       state.fireworkTimer -= dt;
       if (state.fireworkTimer <= 0) {
-        state.fireworkTimer = 1.6 + Math.random() * 1.2;
+        state.fireworkTimer = 1.45 + Math.random() * 1.1;
         officeEnv.spawnFirework(
-          new THREE.Vector3(1.85 + (Math.random() - 0.5) * 1.0, 2.25, -4.15)
+          new THREE.Vector3(-2.6 + Math.random() * 5.2, 2.7 + Math.random() * 1.4, -4.6)
         );
+      }
+    }
+
+    // Bonus Drop spawner & Lv.3+ Auto-Magnet pull!
+    if (!officeEnv.bonusState.active) {
+      state.bonusSpawnTimer -= dt;
+      if (state.bonusSpawnTimer <= 0 && venue?.bonusSpots?.length) {
+        state.bonusSpawnTimer = 6.8 + Math.random() * 2.8;
+        const spot = venue.bonusSpots[Math.floor(Math.random() * venue.bonusSpots.length)];
+        const r = Math.random();
+        const kind = r < 0.35 ? 'mini_gpu' : r < 0.52 ? 'life_heart' : 'golden_heart';
+        officeEnv.spawnBonusDrop(spot, kind);
+      }
+    } else if (state.isHolding && state.currentComboLevel >= 3) {
+      // Auto-magnet pulls bonus pickup smoothly to the couple during Lv.3+ Fever!
+      const target = venue.meetCenter.clone();
+      target.y = 1.25;
+      officeEnv.bonusRoot.position.lerp(target, Math.min(1, dt * 6));
+      if (officeEnv.bonusRoot.position.distanceTo(target) < 0.65) {
+        collectBonusDrop();
       }
     }
 
@@ -1516,14 +1915,15 @@ function tick(now) {
         if (state.lives <= 0) {
           showResult(false);
         } else {
-          // Resume smoothly after coworker leaves
           const p = state.patrol;
-          p.phase = 'leaving';
-          p.duration = p.mode === 'door' ? 1.0 : 0.9;
-          p.timer = p.duration;
-          p.leaveStartPos.copy(p.actor.root.position);
-          p.leaveStartYaw = p.actor.root.rotation.y;
-          p.actor.setEmotionIcon(null);
+          if (p.phase !== 'idle') {
+            p.phase = 'leaving';
+            p.duration = 0.95;
+            p.timer = p.duration;
+            p.leaveStartPos.copy(p.actor.root.position);
+            p.leaveStartYaw = p.actor.root.rotation.y;
+            p.actor.setEmotionIcon(null);
+          }
           boss.setExpression('work');
           girl.setExpression('work');
           boss.setEmotionIcon(null);
@@ -1532,14 +1932,31 @@ function tick(now) {
         }
       }
     } else {
-      // Score & Persistent Momentum Heat Accumulation
+      // Sweeping 3D CCTV Laser Cone check (Lv.7 & Lv.10)
+      if (lvl.hasCctv && venue) {
+        const prevWarn = state.cctvStatus.warning;
+        state.cctvStatus = officeEnv.updateCctv(dt, elapsed, venue.meetCenter);
+        if (state.cctvStatus.warning && !prevWarn && !state.blackoutActive && state.cctvJamTimer <= 0) {
+          sound.playCctvAlert();
+          updateHoldButtonUi();
+        }
+        if (
+          state.cctvStatus.danger &&
+          state.isHolding &&
+          !state.blackoutActive &&
+          state.cctvJamTimer <= 0
+        ) {
+          triggerCaught('cctv');
+        }
+      } else {
+        state.cctvStatus.danger = false;
+        state.cctvStatus.warning = false;
+      }
+
       if (state.isHolding) {
         const heatMult =
           (state.goldenActive ? 1.45 : 1.0) * (state.blackoutActive ? 1.35 : 1.0);
-        state.loveHeat = Math.min(
-          MAX_LOVE_HEAT,
-          state.loveHeat + dt * lvl.heatSpeed * heatMult
-        );
+        state.loveHeat = Math.min(MAX_LOVE_HEAT, state.loveHeat + dt * lvl.heatSpeed * heatMult);
 
         const tier = getComboTier(state.loveHeat);
         if (tier.level !== state.currentComboLevel) {
@@ -1548,7 +1965,15 @@ function tick(now) {
           state.maxComboReached = Math.max(state.maxComboReached, tier.level);
           if (upgraded) {
             sound.playComboUp(tier.level);
-            officeEnv.spawnBurst(new THREE.Vector3(0.35, 1.75, 0.9), 14);
+            punchSquash(bossSquash, 0.25);
+            punchSquash(girlSquash, 0.25);
+            const mc = venue ? venue.meetCenter : new THREE.Vector3(0.2, 0, 1.0);
+            officeEnv.spawnBurst(new THREE.Vector3(mc.x, 1.75, mc.z), 14);
+            spawnFloatingPopup(
+              new THREE.Vector3(mc.x, 2.25, mc.z),
+              `${tier.icon} Lv.${tier.level} ${tier.name}！`,
+              'pink'
+            );
           }
           if (tier.level === 5) {
             feverVignette.classList.add('active');
@@ -1567,86 +1992,78 @@ function tick(now) {
         state.score += lvl.baseScoreRate * tier.multiplier * blackoutBonus * dt;
         updateScoreHud();
 
-        // Spawn 3D floating hearts
         state.heartSpawnTimer -= dt;
         if (state.heartSpawnTimer <= 0) {
-          state.heartSpawnTimer = Math.max(0.14, 0.4 - tier.level * 0.055);
-          const mid = new THREE.Vector3().lerpVectors(
-            boss.root.position,
-            girl.root.position,
-            0.5
-          );
+          state.heartSpawnTimer = Math.max(0.14, 0.38 - tier.level * 0.05);
+          const mid = new THREE.Vector3().lerpVectors(boss.root.position, girl.root.position, 0.5);
           mid.y += 1.65;
-          officeEnv.spawnHeart(
-            mid,
-            tier.level >= 4 ? 0xff2e63 : 0xff6b9d,
-            0.5 + tier.level * 0.08
-          );
+          officeEnv.spawnHeart(mid, tier.level >= 4 ? 0xff2e63 : 0xff6b9d, 0.5 + tier.level * 0.08);
           sound.playHeartTick(tier.level);
         }
 
-        // Swirling petals during Waltz & Fever
-        if (tier.level >= 4) {
+        if (tier.level >= 4 && venue) {
           state.petalSpawnTimer -= dt;
           if (state.petalSpawnTimer <= 0) {
             state.petalSpawnTimer = 0.11;
-            officeEnv.spawnPetal(new THREE.Vector3(0.35, 0, 1.1));
+            officeEnv.spawnPetal(venue.meetCenter);
           }
         }
 
-        // Cute floating comic romance chatter
         state.lineTimer -= dt;
         if (state.lineTimer <= 0) {
           state.lineTimer = 2.0;
-          const bLine =
-            tier.bossLines[Math.floor(Math.random() * tier.bossLines.length)];
-          const gLine =
-            tier.girlLines[Math.floor(Math.random() * tier.girlLines.length)];
-          showBubble('boss', bLine, 'love', 1.75);
-          window.setTimeout(() => {
+          const bLine = tier.bossLines[Math.floor(Math.random() * tier.bossLines.length)];
+          const gLine = tier.girlLines[Math.floor(Math.random() * tier.girlLines.length)];
+          showBubble('boss', bLine, 'love', 1.6);
+          setTimeout(() => {
             if (state.isHolding && state.screen === 'playing') {
-              showBubble('girl', gLine, 'love', 1.75);
+              showBubble('girl', gLine, 'love', 1.5);
             }
-          }, 420);
+          }, 350);
         }
 
         if (state.score >= lvl.targetScore) {
           showResult(true);
         }
-      } else {
-        // Released: brief grace pause, then cool down steady (slower under danger, faster when idle)
+      } else if (state.loveHeat > 0) {
         if (state.releaseGraceTimer > 0) {
           state.releaseGraceTimer = Math.max(0, state.releaseGraceTimer - dt);
-        } else if (state.loveHeat > 0) {
+        } else {
           const baseDecay = isDangerPhase() ? HEAT_DECAY_DANGER : HEAT_DECAY_IDLE;
-          state.loveHeat = Math.max(0, state.loveHeat - baseDecay * (lvl.decayMult || 1.0) * dt);
+          const decayRate = baseDecay * (lvl.decayMult || 1.0);
+          state.loveHeat = Math.max(0, state.loveHeat - decayRate * dt);
           state.currentComboLevel = getComboTier(state.loveHeat).level;
         }
-        if (state.loveHeat > 0 || comboPill.classList.contains('visible')) {
-          updateComboUi();
-        }
+        updateComboUi();
       }
 
-      // Coworker Patrol AI
-      if (state.screen === 'playing') {
+      if (state.screen === 'playing' && state.caughtFreezeTimer <= 0) {
         updatePatrol(dt, elapsed);
       }
     }
   }
 
-  // Update 3D Animations & Particles
   animateCharacters(dt, elapsed);
   officeEnv.updateParticles(dt, elapsed);
 
-  // Smooth Camera Breathing + Gentle Fever Zoom + Caught Shake
-  const feverZoom = state.screen === 'playing' && state.currentComboLevel >= 5 && state.isHolding ? -0.75 : 0;
-  const titleOrbitX = state.screen === 'title' ? Math.sin(elapsed * 0.55) * 0.72 : 0;
-  const shakeX = state.caughtFreezeTimer > 0 ? Math.sin(elapsed * 55) * 0.12 : 0;
+  // Dynamic Camera Motion + Fever Zoom + Perfect Dodge Punch + Caught Shake
+  camPunch = THREE.MathUtils.lerp(camPunch, 0, Math.min(1, dt * 8));
+  camShake = THREE.MathUtils.lerp(camShake, 0, Math.min(1, dt * 10));
+
+  const feverZoom =
+    state.screen === 'playing' && state.isHolding && state.currentComboLevel >= 4 ? 0.55 : 0;
+  const totalZoom = feverZoom + camPunch;
+
+  const swayX =
+    state.screen === 'title' ? Math.sin(elapsed * 0.55) * 0.72 : Math.sin(elapsed * 0.45) * 0.14;
+  const swayY = Math.sin(elapsed * 0.7) * 0.06;
+  const shakeX = camShake > 0.01 ? (Math.random() - 0.5) * camShake * 0.65 : 0;
+  const shakeY = camShake > 0.01 ? (Math.random() - 0.5) * camShake * 0.45 : 0;
 
   camera.position.set(
-    baseCamPos.x + titleOrbitX + shakeX,
-    baseCamPos.y + Math.sin(elapsed * 1.1) * 0.08 + feverZoom * 0.3,
-    baseCamPos.z + feverZoom
+    baseCamPos.x + swayX + shakeX,
+    baseCamPos.y + swayY - totalZoom * 0.25 + shakeY,
+    baseCamPos.z - totalZoom * 0.78
   );
   camera.lookAt(baseCamLook);
 
@@ -1654,7 +2071,6 @@ function tick(now) {
   renderer.render(scene, camera);
 }
 
-// Start on Cover / Title Screen
+// Start on Title Cover Screen!
 showTitleScreen();
-syncSoundUi();
 requestAnimationFrame(tick);

@@ -1,4 +1,4 @@
-// Web Audio API procedural sound effects & cozy office BGM (zero external assets)
+// Web Audio API procedural sound effects & dynamic BGM (zero external assets)
 class SoundEngine {
   constructor() {
     this.ctx = null;
@@ -96,18 +96,48 @@ class SoundEngine {
   }
 
   playKiss() {
-    // Cute "mwah!" pop + sparkle
     this._tone(340, 0.08, 'sine', 0.14, 0, 880);
     this._tone(1046, 0.18, 'triangle', 0.12, 0.07, 1318);
     this._tone(1568, 0.22, 'sine', 0.09, 0.13);
   }
 
   playReleaseWork() {
-    // Quick zip back + 3 cute keyboard clacks
     this._tone(520, 0.08, 'sine', 0.09, 0, 220);
     this._tone(900, 0.025, 'square', 0.035, 0.07);
     this._tone(1050, 0.025, 'square', 0.035, 0.12);
     this._tone(850, 0.025, 'square', 0.035, 0.17);
+  }
+
+  playPerfectDodge() {
+    // Crisp arcade time-freeze chime + triumphant golden chord!
+    this._tone(880, 0.12, 'triangle', 0.15, 0, 1174.66);
+    this._tone(1174.66, 0.16, 'triangle', 0.14, 0.05, 1567.98);
+    this._tone(1760, 0.26, 'sine', 0.12, 0.11);
+  }
+
+  playDistraction() {
+    // Playful cartoon ring/lure sound
+    this._tone(660, 0.08, 'square', 0.07, 0, 880);
+    this._tone(880, 0.08, 'square', 0.07, 0.09, 660);
+    this._tone(987.77, 0.16, 'triangle', 0.11, 0.18, 1318.5);
+  }
+
+  playBonusPickup() {
+    // Sparkly coin/gem arpeggio
+    this._tone(783.99, 0.08, 'triangle', 0.12, 0);
+    this._tone(1046.5, 0.1, 'triangle', 0.13, 0.06);
+    this._tone(1567.98, 0.18, 'sine', 0.12, 0.12);
+  }
+
+  playElevatorDing() {
+    // Classic bright metallic elevator bell "DING-DONG!"
+    this._tone(1046.5, 0.32, 'sine', 0.14, 0);
+    this._tone(1318.5, 0.42, 'sine', 0.13, 0.16);
+  }
+
+  playCctvAlert() {
+    this._tone(920, 0.07, 'sawtooth', 0.06, 0, 720);
+    this._tone(920, 0.07, 'sawtooth', 0.06, 0.09, 720);
   }
 
   playWarning(urgent = false) {
@@ -115,7 +145,6 @@ class SoundEngine {
       this._tone(440, 0.09, 'sawtooth', 0.08, 0, 390);
       this._tone(587, 0.12, 'sawtooth', 0.09, 0.1, 520);
     } else {
-      // Door handle knock / footstep
       this._tone(210, 0.08, 'triangle', 0.13, 0, 140);
       this._tone(260, 0.08, 'triangle', 0.13, 0.12, 170);
       this._tone(520, 0.11, 'sine', 0.08, 0.24, 480);
@@ -128,7 +157,6 @@ class SoundEngine {
   }
 
   playCaught() {
-    // Comedic cartoon fail slide
     this._tone(420, 0.18, 'sawtooth', 0.11, 0, 310);
     this._tone(310, 0.22, 'sawtooth', 0.11, 0.16, 170);
     this._tone(170, 0.3, 'triangle', 0.13, 0.34, 110);
@@ -167,7 +195,7 @@ class SoundEngine {
   startBgm(mode) {
     this.stopBgm();
     if (this.muted) return;
-    const tempoMs = mode === 'danger' ? 190 : mode === 'love' ? 240 : 320;
+    const tempoMs = mode === 'danger' ? 185 : mode === 'love' ? 235 : 310;
     const playNotes = [261.63, 329.63, 392.0, 329.63, 293.66, 349.23, 440.0, 349.23];
     const loveNotes = [523.25, 659.25, 783.99, 659.25, 587.33, 698.46, 880.0, 783.99];
     const dangerNotes = [220, 233.08, 220, 261.63, 220, 233.08, 293.66, 261.63];

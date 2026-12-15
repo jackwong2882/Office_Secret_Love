@@ -422,11 +422,37 @@ export function createBossCharacter() {
 
   // Subtle NVIDIA-green GPU pin on jacket chest
   const gpuPin = new THREE.Mesh(
-    new THREE.BoxGeometry(0.075, 0.055, 0.03),
+    new THREE.BoxGeometry(0.085, 0.06, 0.03),
     new THREE.MeshBasicMaterial({ color: 0x76b900 })
   );
   gpuPin.position.set(0.16, 0.56, 0.3);
   char.bodyPivot.add(gpuPin);
+
+  // Moto leather jacket padded shoulder ridges & silver chest pocket zips
+  const silverZipMat = new THREE.MeshBasicMaterial({ color: 0xd1d5db });
+  [-1, 1].forEach((side) => {
+    const shoulderPad = createCartoonMesh(
+      new THREE.BoxGeometry(0.14, 0.08, 0.16),
+      0x22252c,
+      { outlineThickness: 0.012 }
+    );
+    shoulderPad.position.set(side * 0.25, 0.74, 0);
+    shoulderPad.rotation.z = side * -0.18;
+    char.bodyPivot.add(shoulderPad);
+
+    const pocketZip = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.018, 0.025), silverZipMat);
+    pocketZip.position.set(side * 0.15, 0.44, 0.295);
+    pocketZip.rotation.z = side * 0.15;
+    char.bodyPivot.add(pocketZip);
+  });
+
+  // Executive dark smartwatch on left wrist
+  const watch = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.095, 0.095, 0.045, 10),
+    new THREE.MeshBasicMaterial({ color: 0x334155 })
+  );
+  watch.position.set(0, -0.2, 0);
+  char.leftArm.add(watch);
 
   // Hidden Rose in right hand (appears in Lv.3!)
   const rose = createRose3D();
@@ -437,6 +463,47 @@ export function createBossCharacter() {
   char.rose = rose;
 
   return char;
+}
+
+/**
+ * Hilarious collectible 3D Mini RTX GPU (Jensen Huang bonus pickup!)
+ */
+export function createMiniGpu3D() {
+  const g = new THREE.Group();
+  const body = createCartoonMesh(new THREE.BoxGeometry(0.56, 0.28, 0.12), 0x1e242c, {
+    outlineThickness: 0.022,
+    castShadow: false,
+  });
+  g.add(body);
+
+  // Glowing NVIDIA-green LED bar along top edge
+  const led = new THREE.Mesh(
+    new THREE.BoxGeometry(0.46, 0.045, 0.135),
+    new THREE.MeshBasicMaterial({ color: 0x76b900 })
+  );
+  led.position.set(0, 0.1, 0);
+  g.add(led);
+
+  // Twin cooling fans
+  [-0.14, 0.14].forEach((fx) => {
+    const fan = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.09, 0.09, 0.132, 12),
+      new THREE.MeshBasicMaterial({ color: 0x475569 })
+    );
+    fan.rotation.x = Math.PI / 2;
+    fan.position.set(fx, -0.02, 0);
+    g.add(fan);
+
+    const hub = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.032, 0.138, 10),
+      new THREE.MeshBasicMaterial({ color: 0x76b900 })
+    );
+    hub.rotation.x = Math.PI / 2;
+    hub.position.set(fx, -0.02, 0);
+    g.add(hub);
+  });
+
+  return g;
 }
 
 /**

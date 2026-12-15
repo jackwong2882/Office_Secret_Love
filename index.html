@@ -6,27 +6,29 @@
       name="viewport"
       content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
-    <title>辦公室秘密戀愛 — 3D 卡通一鍵小遊戲</title>
+    <title>辦公室秘密戀愛 — 3D 卡通十大場景秘密戀愛遊戲</title>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ctext y='52' font-size='52'%3E%F0%9F%92%96%3C/text%3E%3C/svg%3E"
     />
     <meta
       name="description"
-      content="超可愛 3D 黑邊卡通辦公室秘密戀愛遊戲！一鍵按住偷偷放閃，放開瞬間裝忙工作，手機直橫與電腦皆可即時暢玩！"
+      content="超好玩 3D 黑邊卡通秘密戀愛遊戲！10 大獨立 3D 場景、神閃避慢動作、場景干擾技、隨機 RTX 驚喜道具與 5 段放閃連擊，手機與電腦皆可一鍵暢玩！"
     />
   </head>
   <body>
     <div id="game-root">
       <canvas id="scene-canvas"></canvas>
       <div id="fever-vignette"></div>
+      <div id="dodge-flash"></div>
       <div id="bubbles-layer"></div>
+      <div id="popups-layer"></div>
 
       <!-- Title / Cover Overlay with Borderless Centered Scrollable Menu -->
       <div id="title-overlay">
         <div class="game-logo-wrap">
           <h1 class="game-title">辦公室秘密戀愛</h1>
-          <div class="game-subtitle">♥ 按住偷偷放閃 ・ 放開火速裝忙 ♥</div>
+          <div class="game-subtitle">♥ 10 大 3D 場景 ・ 一鍵放閃 ・ 神閃避大挑戰 ♥</div>
         </div>
 
         <nav class="center-menu-scroll" aria-label="主選單">
@@ -35,7 +37,7 @@
           </button>
 
           <button id="menu-levels-toggle" class="menu-item-btn">
-            <span>★</span><span>選擇關卡 (10關)</span>
+            <span>★</span><span>選擇關卡 (10大場景)</span>
           </button>
           <div id="menu-levels-list" class="menu-subpanel hidden"></div>
 
@@ -44,12 +46,13 @@
           </button>
 
           <button id="menu-howto-toggle" class="menu-item-btn">
-            <span>💡</span><span>簡單玩法</span>
+            <span>💡</span><span>進階玩法秘笈</span>
           </button>
           <div id="menu-howto-box" class="menu-subpanel hidden">
             <div class="howto-box">
-              <div>💖 <b>按住按鈕（或空白鍵）</b>：小老闆偷偷溜去找心儀同事放閃！累積愛心熱度解鎖「紙飛機 → 抱抱 → 獻玫瑰 → 華爾滋 → 臉頰啾咪」！</div>
-              <div style="margin-top:6px;">💻 <b>放開按鈕</b>：瞬間彈回座位裝忙！放手會有短暫餘溫保留，接著開始慢慢冷卻，快抓準時機衝上 Lv.5！</div>
+              <div>💖 <b>按住放閃（按鈕 / 空白鍵）</b>：累積熱度解鎖 5 段甜蜜招式，高連擊還可自動吸取場上黃金驚喜道具！</div>
+              <div style="margin-top:6px;">⚡ <b>驚險神閃避</b>：在同事進來前最後 0.5 秒才放開裝忙，觸發慢動作加倍獎勵＋100% 保留愛心熱度！</div>
+              <div style="margin-top:6px;">🎯 <b>場景干擾技（技能鈕 / E 鍵 / 點擊場景黃標道具）</b>：每關專屬引開機關，讓同事分心或干擾紅色監視器！</div>
             </div>
           </div>
 
@@ -58,7 +61,7 @@
           </button>
         </nav>
 
-        <div class="title-footer-hint">支援手機直向 / 橫向觸控與電腦空白鍵遊玩</div>
+        <div class="title-footer-hint">支援手機直向 / 橫向觸控與電腦空白鍵・E 鍵干擾遊玩</div>
       </div>
 
       <!-- 4-Panel Sequential Story Comic -->
@@ -76,7 +79,7 @@
         </div>
       </div>
 
-      <!-- In-Game Minimal One-Button HUD -->
+      <!-- In-Game Minimal One-Button + Tactical Skill HUD -->
       <div id="game-hud" class="hidden">
         <div>
           <div class="hud-top">
@@ -88,7 +91,7 @@
             <div class="hud-center-progress">
               <div class="score-bar-shell">
                 <div id="love-progress-fill"></div>
-                <div id="score-readout">♥ 0 / 900</div>
+                <div id="score-readout">♥ 0 / 1000</div>
               </div>
             </div>
 
@@ -99,6 +102,7 @@
           </div>
 
           <div class="hud-alerts">
+            <div id="venue-toast" class="venue-toast"></div>
             <div id="combo-pill">
               <span id="combo-pill-text">✈️ Lv.1 傳情紙飛機 ×1.0</span>
               <div class="combo-heat-track">
@@ -116,11 +120,18 @@
         </div>
 
         <div class="hud-bottom">
-          <button id="action-hold-btn">
-            <span id="action-btn-icon">💖</span>
-            <span id="action-btn-label">按住偷偷放閃</span>
-          </button>
-          <div class="control-micro-hint">按住按鈕 / 螢幕 / 空白鍵放閃 ・ 放開立刻裝忙</div>
+          <div class="hud-controls-row">
+            <button id="action-hold-btn">
+              <span id="action-btn-icon">💖</span>
+              <span id="action-btn-label">按住偷偷放閃</span>
+            </button>
+            <button id="skill-btn" title="場景干擾技 (快捷鍵 E)">
+              <span id="skill-btn-icon">📞</span>
+              <span id="skill-btn-label">分機響鈴</span>
+              <span id="skill-cd-overlay"></span>
+            </button>
+          </div>
+          <div class="control-micro-hint">按住空白鍵 / 畫面放閃 ・ 最後 0.5 秒放開觸發神閃避 ⚡ ・ E 鍵干擾</div>
         </div>
       </div>
 
@@ -128,6 +139,7 @@
       <div id="result-overlay" class="hidden">
         <div class="result-card">
           <div id="result-emoji" class="result-emoji">🎉</div>
+          <div id="result-stars" class="result-stars"></div>
           <div id="result-title" class="result-title">甜蜜過關！</div>
           <div id="result-desc" class="result-desc">小老闆與小美的感情大幅升溫！</div>
           <div class="result-stats">
@@ -140,8 +152,8 @@
               <div class="stat-lbl">最高互動</div>
             </div>
             <div>
-              <div id="stat-dodges" class="stat-val">4</div>
-              <div class="stat-lbl">成功裝忙</div>
+              <div id="stat-dodges" class="stat-val">0 次</div>
+              <div class="stat-lbl">驚險神閃避</div>
             </div>
           </div>
           <div class="result-actions">

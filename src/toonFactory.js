@@ -353,8 +353,15 @@ export function createFaceTexture(role, expression = 'work') {
   }
 
   // === EYEBROWS ===
-  ctx.strokeStyle = role === 'director' ? '#cbd5e1' : role === 'janitor' ? '#6b7280' : '#3b2822';
-  ctx.lineWidth = role === 'director' ? 11 : 8.5;
+  ctx.strokeStyle =
+    role === 'director'
+      ? '#cbd5e1'
+      : role === 'boss'
+      ? '#64748b'
+      : role === 'janitor'
+      ? '#6b7280'
+      : '#3b2822';
+  ctx.lineWidth = role === 'director' ? 11 : role === 'boss' ? 9 : 8.5;
   if (expression === 'work' && role === 'boss') {
     // Serious focused furrowed brows
     ctx.beginPath();
